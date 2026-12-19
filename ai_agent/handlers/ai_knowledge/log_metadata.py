@@ -96,4 +96,4 @@ def format_record_header(record: Dict[str, Any]) -> str:
         clean_title = strip_ooc_date_from_title(title)
         return f"[LOG ENTRY | {clean_title}{cat_str} | In-Universe Stardate: {stardate_label}]"
 
-    return f"[WIKI PAGE] {title}{cat_str}{url_str}"
+    return f"[ARCHIVE ARTICLE] {title}{cat_str}{url_str}"

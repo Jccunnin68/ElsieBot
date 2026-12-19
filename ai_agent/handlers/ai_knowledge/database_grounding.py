@@ -245,14 +245,7 @@ def _format_records_block(
     sections: List[str] = []
 
     if records:
-        source_note = (
-            "wiki articles checked first"
-            if source_kind == "wiki"
-            else "no wiki article found — retrieved from mission/session logs"
-            if source_kind == "logs"
-            else "mission/session logs"
-        )
-        lines = [f"[DATABASE RECORDS from elsiebrain_db ({source_note}) for query: '{query_used}']"]
+        lines = [f"[REFERENCE ARCHIVES (internal — do not mention 'database' or 'wiki' to the user) for: '{query_used}']"]
         total_chars = 0
         for idx, rec in enumerate(records, 1):
             header = format_record_header(rec)
@@ -270,8 +263,8 @@ def _format_records_block(
         sections.append("\n".join(lines))
     else:
         sections.append(
-            f"[DATABASE RECORDS from elsiebrain_db for query: '{query_used}']\n"
-            "NO MATCHING RECORDS FOUND in elsiebrain_db (checked wiki pages first, then logs)."
+            f"[REFERENCE ARCHIVES for: '{query_used}']\n"
+            "NO MATCHING RECORDS FOUND."
         )
 
     if include_drink_menu:

@@ -69,11 +69,12 @@ def handle_roleplay_message(user_message: str, conversation_history: List[Dict],
         grounding_footer = (
             "\n\n=== VERIFIED DATABASE & BAR GROUNDING (DO NOT HALLUCINATE) ===\n"
             f"{grounding['prompt_block']}\n\n"
-            "GROUNDING RULES:\n"
-            "- Only state fleet facts (ships, crew, logs, history, locations) that appear in the verified context/database records above.\n"
+            "GROUNDING & VOICE RULES:\n"
+            "- Only state fleet facts (ships, crew, logs, history, locations) that appear in the verified context/reference archives above.\n"
             "- For drinks, only offer drinks from the house menu above (or standard real-world basics) — never invent fictional drink names.\n"
-            "- If asked about a person, ship, log, or fact with no matching record, say honestly in-character that it isn't in your archives.\n"
-            "- Real-world dates in log titles (e.g. 2025/06/27 or 9/18/2022) are out-of-character filing dates, NEVER in-universe dates. Use ONLY the Stardate at the beginning of a log as the in-universe date."
+            "- If asked about a person, ship, log, or fact with no matching record, say honestly in-character that you have no Starfleet record of it.\n"
+            "- Real-world dates in log titles (e.g. 2025/06/27 or 9/18/2022) are out-of-character filing dates, NEVER in-universe dates. Use ONLY the Stardate at the beginning of a log as the in-universe date.\n"
+            "- Speak naturally as a poised Starfleet hologram — NEVER use robotic sound effects or meta-chatter like 'Beep boop', 'Whirr', 'Scanning...', 'According to the database', or 'from the wiki'."
         )
         decision.pre_generated_response = f"{context_prompt}{grounding_footer}"
 
