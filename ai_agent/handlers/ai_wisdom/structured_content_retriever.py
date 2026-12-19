@@ -9,6 +9,7 @@ LLMInterface when necessary for general queries.
 """
 
 from typing import Dict, Any, List
+from handlers.ai_knowledge.log_metadata import is_log_record
 # REMOVED: Global imports replaced by service container
 # Dependencies injected lazily via _ensure_dependencies()
 
@@ -71,22 +72,24 @@ class StructuredContentRetriever:
                 print(f"   - Wildcarding category '{category}' as a log...")
                 search_categories = self.db_controller.get_log_categories()
             elif category_lower == 'general':
-                # For general category, use two-step search: titles first, then deep content
-                print(f"   - General category detected - using two-step search approach")
+                # Always check non-log wiki pages first before falling back into logs
+                print(f"   - General category detected - checking wiki pages first before logs")
                 
-                # Step 1: Search titles only
-                title_results = self.db_controller.search_titles_only(query=subject, categories=None, limit=5)
+                title_results = self.db_controller.search_titles_only(query=subject, categories=None, limit=10)
+                wiki_title_results = [r for r in title_results if not is_log_record(r)][:5]
+                if wiki_title_results:
+                    print(f"   ✅ Found {len(wiki_title_results)} wiki page title matches (skipping logs)")
+                    return wiki_title_results
                 
-                if title_results:
-                    print(f"   ✅ Found {len(title_results)} results in title search")
-                    return title_results
-                
-                # Step 2: If no title matches, do deep content search
-                print(f"   📖 No title matches found, performing deep content search...")
-                content_results = self.db_controller.search_content_deep(query=subject, categories=None, limit=100)
-                
-                print(f"   ✅ Deep content search returned {len(content_results)} results")
-                return content_results
+                content_results = self.db_controller.search_content_deep(query=subject, categories=None, limit=50)
+                wiki_content_results = [r for r in content_results if not is_log_record(r)][:10]
+                if wiki_content_results:
+                    print(f"   ✅ Found {len(wiki_content_results)} wiki page content matches (skipping logs)")
+                    return wiki_content_results
+
+                fallback_logs = [r for r in (title_results + content_results) if is_log_record(r)][:10]
+                print(f"   📜 No wiki page found - falling back to {len(fallback_logs)} log matches")
+                return fallback_logs
             else:
                 # If no keyword matches, search in the specific category returned
                 search_categories = [category]
@@ -95,9 +98,10 @@ class StructuredContentRetriever:
 
         if query_type == 'tell_me_about':
             subject = structured_query.get('subject')
-            print(f"   - Handling 'tell_me_about' for subject: '{subject}'")
-            # Search across all categories for the best match.
-            return self.db_controller.search(query=subject, categories=None, limit=5)
+            print(f"   - Handling 'tell_me_about' for subject: '{subject}' (wiki pages first, then logs)")
+            results = self.db_controller.search(query=subject, categories=None, limit=10)
+            wiki_only = [r for r in results if not is_log_record(r)][:5]
+            return wiki_only if wiki_only else results[:5]
         elif query_type == 'explicit':
             return self._handle_explicit_search(structured_query)
         elif query_type == 'logs':
@@ -591,36 +595,49 @@ class StructuredContentRetriever:
         
         # Execute search based on final category
         if chosen_category.lower() == 'general':
-            # Use two-step general search approach
-            print(f"   🔍 Executing general search with two-step approach")
+            # Always check non-log wiki pages before falling back into logs
+            print(f"   🔍 Executing general search (wiki pages first, then logs)")
             
-            # Step 1: Try title-only search first
             title_results = self.db_controller.search_titles_only(
-                query=user_query, 
-                categories=None, 
-                limit=5
-            )
-            
-            if title_results and len(title_results) > 0:
-                print(f"   🎯 Title search successful: {len(title_results)} results")
-                return title_results
-            
-            # Step 2: Fall back to deep content search
-            print(f"   📚 Title search failed, trying deep content search")
-            content_results = self.db_controller.search_content_deep(
                 query=user_query, 
                 categories=None, 
                 limit=10
             )
+            wiki_titles = [r for r in title_results if not is_log_record(r)][:5]
+            if wiki_titles:
+                print(f"   🎯 Wiki title search successful: {len(wiki_titles)} results")
+                return wiki_titles
             
-            if content_results and len(content_results) > 0:
-                print(f"   📖 Deep content search successful: {len(content_results)} results")
-                return content_results
+            content_results = self.db_controller.search_content_deep(
+                query=user_query, 
+                categories=None, 
+                limit=25
+            )
+            wiki_content = [r for r in content_results if not is_log_record(r)][:10]
+            if wiki_content:
+                print(f"   📖 Wiki content search successful: {len(wiki_content)} results")
+                return wiki_content
+
+            fallback_logs = [r for r in (title_results + content_results) if is_log_record(r)][:10]
+            if fallback_logs:
+                print(f"   📜 No wiki page found — falling back to {len(fallback_logs)} log results")
+                return fallback_logs
             
             print(f"   ❌ No results found in general search")
             return []
         else:
-            # Search within the verified specific category
+            # Even when a category is suggested, check wiki pages before logs unless a log category was chosen
+            is_log_category = 'log' in chosen_category.lower() and 'hologram' not in chosen_category.lower() and 'technology' not in chosen_category.lower()
+            if not is_log_category:
+                results = self.db_controller.search_with_category_matching(
+                    query=user_query,
+                    target_category=chosen_category,
+                    limit=10
+                )
+                wiki_results = [r for r in results if not is_log_record(r)]
+                if wiki_results:
+                    return wiki_results
+                return results
             print(f"   🎯 Executing category-specific search in '{chosen_category}'")
             return self.db_controller.search_with_category_matching(
                 query=user_query, 

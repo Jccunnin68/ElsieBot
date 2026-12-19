@@ -9,6 +9,8 @@ orchestration, creating a cleaner, more modular architecture.
 
 from typing import List, Dict, Any
 
+from handlers.ai_knowledge.log_metadata import extract_log_stardate, format_record_header, is_log_record
+
 
 class PromptLibrary:
     """A library of methods for building specialized LLM prompts."""
@@ -36,6 +38,7 @@ INSTRUCTIONS:
 - STRUCTURE: Use clear sections and a logical flow. Do not use bullet points unless it is for a list of specifications or similar data.
 - ACCURACY: Only use information explicitly provided in the search results.
 - CRITICAL: DO NOT INVENT, FABRICATE, OR SPECULATE. If the information is not in the results, state that you do not have the information.
+- DATE & STARDATE RULE: Real-world calendar dates in log titles (e.g., 2025/06/27 or 9/18/2022) are out-of-character archive/filing dates, NOT in-universe dates. Never present a real-world log title date as the in-universe date; when referencing a log's in-universe date, use ONLY the Stardate found at the beginning of that log (or omit the date if no stardate is recorded).
 - It should appear like a infomrative page.
 
 DATABASE SEARCH RESULTS ({len(results)} entries found):
@@ -47,9 +50,15 @@ DATABASE SEARCH RESULTS ({len(results)} entries found):
         if not results:
             return f"I searched the mission logs but found no entries matching your query for '{subject}'."
 
-        # Logs are pre-cleaned by the KnowledgeEngine. We just need the raw content.
-        log_content_list = [res.get('raw_content', '') for res in results if res.get('raw_content')]
-        result_content = "\\n".join(log_content_list)
+        # Format each log with its extracted in-universe stardate and clearly mark title dates as OOC archive titles
+        log_blocks = []
+        for res in results:
+            raw = res.get('raw_content', '')
+            if not raw:
+                continue
+            header = format_record_header(res)
+            log_blocks.append(f"{header}\n{raw}")
+        result_content = "\n\n---\n\n".join(log_blocks)
 
         # Determine the context based on temporal type and subject
         context_description = self._get_log_context_description(subject, temporal_type, len(results))
@@ -71,7 +80,7 @@ INSTRUCTIONS:
 - CRITICAL: DO NOT INVENT, FABRICATE, OR SPECULATE. If the information is not in the logs, state that you do not have that information.
 - LENGTH: Be thorough and detailed in your response. You have up to 32000 characters use as many as you need to be thorough.
 - Make sure to include all storylines even side storylines.
-- You do not need to make up a stardate for the logs. It is in the data returned to you with "stardate: in the line of the log. If it does not exist, do not make one up. simply leave that line off.
+- DATE & STARDATE RULE (CRITICAL): Real-world dates in log titles (such as 2025/06/27 or 9/18/2022) are out-of-character real-world session/archive dates — NEVER treat them as the in-universe date! The in-universe date is the Stardate located at the beginning of the log (extracted in the header above when present). If no stardate appears at the beginning of the log, do not invent one and do not substitute the real-world title date.
 
 
 CLEANED LOG DATA:
@@ -133,12 +142,13 @@ Provide a comprehensive retelling of these events with a master historical narra
     def _format_results(self, results: List[Dict]) -> str:
         """Helper to format a list of structured database results into a string."""
         result_content = []
-        # For structured queries, the formatted list is helpful.
-        for res in results:
-            title = res.get('title', 'Untitled')
+        # Prefer wiki articles before log entries
+        ordered = sorted(results, key=lambda r: 1 if is_log_record(r) else 0)
+        for res in ordered:
+            header = format_record_header(res)
             content = res.get('raw_content', 'No content.')
-            result_content.append(f"**{title}**\\n{content}")
-        return '\\n\\n---\\n\\n'.join(result_content)
+            result_content.append(f"{header}\n{content}")
+        return '\n\n---\n\n'.join(result_content)
 
     def build_character_with_associates_prompt(self, primary_character: Dict, associates: List[Dict]) -> str:
         """Builds a prompt that focuses on a primary character and lists associates."""
@@ -269,12 +279,11 @@ Example response format:
             for i, result in enumerate(sorted_logs, 1):
                 title = result.get('title', f'Log Entry {i}')
                 content = result.get('raw_content', 'No content available.')
-                
-                # Extract date from title if available
-                date_info = self._extract_date_info(title)
-                date_str = f" - {date_info}" if date_info else ""
-                
-                source_entries.append(f"**{title}{date_str}**\n{content}")
+                stardate = extract_log_stardate(content)
+                stardate_str = f"Stardate {stardate}" if stardate else "Stardate not recorded"
+                source_entries.append(
+                    f"**In-Universe Date: {stardate_str} | Real-World Archive Title (OOC date, NOT in-universe): {title}**\n{content}"
+                )
             
             # Create a section for this source
             source_section = f"**=== {source.upper()} LOGS ===**\n\n" + "\n\n" + "-"*30 + "\n\n".join(source_entries)
@@ -300,6 +309,7 @@ INSTRUCTIONS FOR MULTI-LOG HISTORICAL SUMMARY:
 - LOG SOURCE SEPARATION: Group related logs together by their source or origin
 - ACCURACY: Only use information explicitly provided in the search results
 - CRITICAL: DO NOT INVENT, FABRICATE, OR SPECULATE. If information is missing, state that you do not have that information
+- DATE & STARDATE RULE: Real-world calendar dates in log titles (e.g., 2025/06/27 or 9/18/2022) are out-of-character archive filing dates — NEVER treat them as the in-universe date. Always use the Stardate from the beginning of the log as the in-universe date (or omit the in-universe date if none is recorded).
 - CONSISTENCY: Use consistent formatting throughout all log entries
 - BREVITY: Keep each log summary focused and concise while capturing key events and timeline
 - IMPERATIVE: Each summary should be a short descriptive informational summary of the events of the logs you do not need scne tracking mearly a summary of the what has transpired.

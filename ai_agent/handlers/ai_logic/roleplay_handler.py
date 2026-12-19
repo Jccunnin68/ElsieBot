@@ -72,7 +72,8 @@ def handle_roleplay_message(user_message: str, conversation_history: List[Dict],
             "GROUNDING RULES:\n"
             "- Only state fleet facts (ships, crew, logs, history, locations) that appear in the verified context/database records above.\n"
             "- For drinks, only offer drinks from the house menu above (or standard real-world basics) — never invent fictional drink names.\n"
-            "- If asked about a person, ship, log, or fact with no matching record, say honestly in-character that it isn't in your archives."
+            "- If asked about a person, ship, log, or fact with no matching record, say honestly in-character that it isn't in your archives.\n"
+            "- Real-world dates in log titles (e.g. 2025/06/27 or 9/18/2022) are out-of-character filing dates, NEVER in-universe dates. Use ONLY the Stardate at the beginning of a log as the in-universe date."
         )
         decision.pre_generated_response = f"{context_prompt}{grounding_footer}"
 

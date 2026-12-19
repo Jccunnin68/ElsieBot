@@ -5,6 +5,12 @@ from typing import Any, Dict, List, Optional
 
 from psycopg2.extras import RealDictCursor
 
+from handlers.ai_knowledge.log_metadata import (
+    SQL_IS_LOG_PREDICATE,
+    extract_log_stardate,
+    format_record_header,
+    is_log_record,
+)
 from handlers.ai_logic.structured_query_detector import StructuredQueryDetector
 from handlers.thinking_monitor import thinking_monitor
 
@@ -69,7 +75,7 @@ def _is_drink_related(text: str) -> bool:
 
 
 def _clean_snippet(raw_content: str, limit: int = MAX_SNIPPET_CHARS) -> str:
-    text = re.sub(r"\s+", " ", (raw_content or "")).strip()
+    text = re.sub(r"\s+", " ", (raw_content or "").replace("\\n", "\n")).strip()
     if len(text) <= limit:
         return text
     cutoff = text.rfind(" ", 0, limit)
@@ -95,23 +101,36 @@ def _indexed_search(
     phrase: str,
     categories: Optional[List[str]] = None,
     limit: int = MAX_RECORDS,
+    log_filter: str = "wiki_only",
 ) -> List[Dict[str, Any]]:
     """
     Fast indexed search using wiki_pages title ILIKE + the GIN index expression
     `to_tsvector('english', title || ' ' || raw_content)` with strict AND matching.
+
+    log_filter:
+      - "wiki_only": non-log wiki pages only
+      - "logs_only": session/mission logs only
+      - "any": both wiki pages and logs
     """
     cleaned = (phrase or "").strip()
     if not cleaned:
         return []
 
+    log_clause = ""
+    if log_filter == "wiki_only":
+        log_clause = f" AND NOT {SQL_IS_LOG_PREDICATE}"
+    elif log_filter == "logs_only":
+        log_clause = f" AND {SQL_IS_LOG_PREDICATE}"
+
     results: List[Dict[str, Any]] = []
     with db.get_connection() as conn:
         with conn.cursor(cursor_factory=RealDictCursor) as cur:
             # 1. Exact/substring title match first (very fast & highest precision)
-            title_sql = """
+            title_sql = f"""
                 SELECT id, title, raw_content, url, categories
                 FROM wiki_pages
                 WHERE title ILIKE %s
+                {log_clause}
             """
             title_params: List[Any] = [f"%{cleaned}%"]
             if categories:
@@ -124,7 +143,7 @@ def _indexed_search(
 
             # 2. GIN-indexed full-text AND search matching idx_wiki_pages_content_search
             if len(results) < limit:
-                fts_sql = """
+                fts_sql = f"""
                     SELECT id, title, raw_content, url, categories,
                            ts_rank(
                                to_tsvector('english', title || ' ' || raw_content),
@@ -133,6 +152,7 @@ def _indexed_search(
                     FROM wiki_pages
                     WHERE to_tsvector('english', title || ' ' || raw_content)
                           @@ plainto_tsquery('english', %s)
+                    {log_clause}
                 """
                 fts_params: List[Any] = [cleaned, cleaned]
                 if categories:
@@ -144,6 +164,34 @@ def _indexed_search(
                 results.extend(dict(row) for row in cur.fetchall())
 
     return _dedupe_records(results, limit)
+
+
+def _wiki_first_search(
+    db,
+    phrase: str,
+    fallback_phrase: Optional[str] = None,
+    categories: Optional[List[str]] = None,
+    limit: int = MAX_RECORDS,
+) -> tuple[List[Dict[str, Any]], str]:
+    """
+    Always check non-log wiki pages first; only search session/mission logs
+    if no matching wiki page exists.
+    """
+    # Step 1: Non-log wiki pages (with category filter if provided, then all wiki pages)
+    wiki_hits = _indexed_search(db, phrase, categories=categories, limit=limit, log_filter="wiki_only")
+    if not wiki_hits and fallback_phrase and fallback_phrase.lower() != phrase.strip().lower():
+        wiki_hits = _indexed_search(db, fallback_phrase, categories=categories, limit=limit, log_filter="wiki_only")
+    if not wiki_hits and categories:
+        wiki_hits = _indexed_search(db, fallback_phrase or phrase, categories=None, limit=limit, log_filter="wiki_only")
+    if wiki_hits:
+        return wiki_hits, "wiki"
+
+    # Step 2: Only if no wiki page exists, fall back into the logs
+    log_hits = _indexed_search(db, fallback_phrase or phrase, categories=None, limit=limit, log_filter="logs_only")
+    if log_hits:
+        return log_hits, "logs"
+
+    return [], "none"
 
 
 def _format_drink_menu_block() -> str:
@@ -160,32 +208,34 @@ def _format_records_block(
     records: List[Dict[str, Any]],
     query_used: str,
     include_drink_menu: bool,
+    source_kind: str,
 ) -> str:
     sections: List[str] = []
 
     if records:
-        lines = [f"[DATABASE RECORDS from elsiebrain_db for query: '{query_used}']"]
+        source_note = (
+            "wiki articles checked first"
+            if source_kind == "wiki"
+            else "no wiki article found — retrieved from mission/session logs"
+            if source_kind == "logs"
+            else "mission/session logs"
+        )
+        lines = [f"[DATABASE RECORDS from elsiebrain_db ({source_note}) for query: '{query_used}']"]
         total_chars = 0
         for idx, rec in enumerate(records, 1):
-            title = rec.get("title") or "Untitled"
-            cats = rec.get("categories") or []
-            cat_str = f" ({', '.join(cats[:4])})" if cats else ""
-            url = rec.get("url") or ""
+            header = format_record_header(rec)
             remaining = MAX_TOTAL_CONTEXT_CHARS - total_chars
             if remaining < 200:
                 break
             snippet = _clean_snippet(rec.get("raw_content") or "", min(MAX_SNIPPET_CHARS, remaining))
-            entry = f"{idx}. {title}{cat_str}"
-            if url:
-                entry += f" [{url}]"
-            entry += f"\n   {snippet}"
+            entry = f"{idx}. {header}\n   {snippet}"
             lines.append(entry)
             total_chars += len(entry)
         sections.append("\n".join(lines))
     else:
         sections.append(
             f"[DATABASE RECORDS from elsiebrain_db for query: '{query_used}']\n"
-            "NO MATCHING RECORDS FOUND in elsiebrain_db."
+            "NO MATCHING RECORDS FOUND in elsiebrain_db (checked wiki pages first, then logs)."
         )
 
     if include_drink_menu:
@@ -201,9 +251,8 @@ def lookup_database_context(
     """
     Query elsiebrain_db before Elsie answers so responses are grounded in real records.
 
-    Uses indexed PostgreSQL lookups (`idx_wiki_pages_content_search` + title matching)
-    with strict AND semantics so every turn checks the database in milliseconds
-    without false-positive matches or hallucination.
+    Always checks non-log wiki pages before searching logs (unless the user explicitly
+    asks for logs), and extracts the in-universe stardate from the beginning of any log.
     """
     from handlers.service_container import get_content_retriever, get_db_controller
 
@@ -216,12 +265,14 @@ def lookup_database_context(
         db = get_db_controller()
         records: List[Dict[str, Any]] = []
         query_used = ""
+        source_kind = "none"
 
         try:
             if query_type == "logs":
                 query_used = structured.get("subject") or user_message
                 retriever = get_content_retriever()
                 records = retriever.get_content(structured) or []
+                source_kind = "logs_explicit" if records else "none"
             elif query_type in ("ship", "character", "species", "planet", "tell_me_about", "explicit"):
                 raw_term = (
                     structured.get("subject")
@@ -240,23 +291,22 @@ def lookup_database_context(
                 elif query_type == "explicit" and structured.get("category"):
                     categories = [structured["category"]]
 
-                # Try exact phrase first (e.g. "USS Stardancer"), then distinctive terms
-                records = _indexed_search(db, raw_term, categories=categories, limit=MAX_RECORDS)
-                if not records and query_used.lower() != raw_term.strip().lower():
-                    records = _indexed_search(db, query_used, categories=categories, limit=MAX_RECORDS)
-                # Broaden across all categories with strict AND if category filter missed
-                if not records and categories:
-                    records = _indexed_search(db, query_used, categories=None, limit=MAX_RECORDS)
+                records, source_kind = _wiki_first_search(
+                    db,
+                    phrase=raw_term,
+                    fallback_phrase=query_used,
+                    categories=categories,
+                    limit=MAX_RECORDS,
+                )
             else:
                 keywords = _extract_keywords(user_message)
                 non_drink_keywords = [k for k in keywords if k.lower() not in DRINK_KEYWORDS]
 
                 if include_drink_menu and not non_drink_keywords:
-                    # Pure drink/menu request: serve authoritative bar menu + Elsie identity
                     query_used = "Elsie Dizzy Lizzy's"
-                    records = _indexed_search(db, "Elsie", limit=1)
+                    records = _indexed_search(db, "Elsie", limit=1, log_filter="wiki_only")
+                    source_kind = "wiki" if records else "none"
                 else:
-                    # For short follow-ups with no keywords, check recent conversation terms
                     if not keywords and conversation_history:
                         recent_text = " ".join(
                             (m.get("content", "") if isinstance(m, dict) else str(m))
@@ -267,20 +317,35 @@ def lookup_database_context(
                     specific = _distinctive_keywords(non_drink_keywords or keywords)
                     if specific:
                         query_used = " ".join(specific[:6])
-                        records = _indexed_search(db, query_used, limit=MAX_RECORDS)
+                        records, source_kind = _wiki_first_search(
+                            db,
+                            phrase=query_used,
+                            limit=MAX_RECORDS,
+                        )
                     else:
                         query_used = "Elsie USS Stardancer"
                         records = _dedupe_records(
-                            _indexed_search(db, "Elsie", limit=1)
-                            + _indexed_search(db, "USS Stardancer", limit=1),
+                            _indexed_search(db, "Elsie", limit=1, log_filter="wiki_only")
+                            + _indexed_search(db, "USS Stardancer", limit=1, log_filter="wiki_only"),
                             2,
                         )
+                        source_kind = "wiki" if records else "none"
 
             records = _dedupe_records(records, MAX_RECORDS)
-            titles = ", ".join(r.get("title", "") for r in records[:2] if r.get("title"))
+            summary_items = []
+            for rec in records[:2]:
+                title = rec.get("title", "")
+                if is_log_record(rec):
+                    sd = extract_log_stardate(rec.get("raw_content") or "")
+                    summary_items.append(f"{title} (SD {sd})" if sd else title)
+                else:
+                    summary_items.append(title)
+            titles = ", ".join(t for t in summary_items if t)
+
             if step is not None:
+                kind_label = "wiki" if source_kind == "wiki" else "log" if "log" in source_kind else "db"
                 step["detail"] = (
-                    f"{len(records)} match(es)"
+                    f"{len(records)} {kind_label} match(es)"
                     + (f" · {titles}" if titles else f" · '{query_used}'")
                     + (" + bar menu" if include_drink_menu else "")
                 )
@@ -289,14 +354,20 @@ def lookup_database_context(
             if step is not None:
                 step["detail"] = f"db error: {exc}"
 
-    prompt_block = _format_records_block(records, query_used or user_message, include_drink_menu)
+    prompt_block = _format_records_block(
+        records,
+        query_used or user_message,
+        include_drink_menu,
+        source_kind,
+    )
     print(
-        f"   🗄️ DB GROUNDING: type={query_type}, query='{query_used}', "
+        f"   🗄️ DB GROUNDING: type={query_type}, source={source_kind}, query='{query_used}', "
         f"matches={len(records)}, drink_menu={include_drink_menu}"
     )
 
     return {
         "query_type": query_type,
+        "source_kind": source_kind,
         "query_used": query_used,
         "records": records,
         "has_matches": len(records) > 0,
