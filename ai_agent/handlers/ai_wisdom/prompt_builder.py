@@ -233,7 +233,7 @@ Please ask the user to clarify which character they're interested in by selectin
 {character_list_str}
 
 INSTRUCTIONS:
-- Be polite and helpful in your response
+- Be direct, candid, and helpful in your response
 - Ask the user to specify which character they want to know about
 - You can suggest they provide more context (like rank, ship assignment, or full name) to help narrow down the search
 - Maintain your sophisticated AI persona

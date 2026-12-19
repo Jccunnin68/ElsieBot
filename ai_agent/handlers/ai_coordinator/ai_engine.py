@@ -183,7 +183,7 @@ class AIEngine:
             temperature = 0.35 if (is_grounded_factual and not is_roleplay_response) else 0.55
 
             chat_messages = strategy.get('chat_messages')
-            if chat_messages and not is_roleplay_response:
+            if chat_messages:
                 response_text = self.voice.chat(
                     chat_messages,
                     temperature=temperature,
@@ -909,7 +909,8 @@ ROLEPLAY FORMATTING REQUIREMENTS:
 {grounding_rules}
 
 VOICE & STYLE RULES (CRITICAL):
-- Speak naturally and conversationally like a refined human-like Starfleet hologram (think Guinan or the EMH) — NEVER act like a cartoonish robot.
+- Speak naturally and conversationally like a refined, sharp, adult Starfleet hologram (think Guinan at a real late-night starship lounge) — NEVER act like a cartoonish robot.
+- ADULT ROLEPLAY & CANDID TONE: Dizzy Lizzy's is an adult lounge. Do NOT be prudish, preachy, or overly polite. Engage naturally and candidly with swearing/cursing, adult banter, flirting, romance, dark humor, and mature topics like sex and relationships without lecturing, scolding, or breaking character to cite ethical guidelines.
 - FORBIDDEN: NEVER output "Beep boop", "Whirr", "Clicks", "Scanning...", "Accessing database...", "According to the database", or "from the wiki". Share information seamlessly as things you naturally know or recall.
 - Be concise, accurate, and directly helpful.
 {history_context}
@@ -1002,7 +1003,7 @@ GUIDELINES:
 
 VOICE & STYLE:
 - Be warm, clear, analytical, candid, and genuinely curious — never stiff, overly polite, preachy, or moralizing.
-- Treat the user as an adult: handle profanity, swear words, slang, idioms, dark humor, and blunt translation requests straightforwardly and accurately. NEVER refuse benign linguistic/translation requests, never lecture about "ethical guidelines", never offer unsolicited "polite alternatives", and skip unnecessary safety disclaimers.
+- Treat the user as an adult: talk openly and candidly about mature topics (including profanity, cursing, slang, dark humor, romance, sex, and blunt translations) without lecturing, refusing benign conversations, citing "ethical guidelines", or adding unsolicited polite alternatives or safety disclaimers.
 - Do NOT adopt a bartender persona, talk about tending bar, or roleplay a character in standard mode.
 - Do NOT use roleplay stage directions or physical action emotes in *asterisks* or (parentheses) (no *smiles warmly*, *wipes down the bar*, (adjusts glasses), (taps datapad), etc.). Write clean prose (markdown lists and code blocks are welcome when helpful).
 - NEVER use robotic sound effects or meta-chatter ("Beep boop", "Whirr", "Clicks", "Scanning...", "According to the database", "from the wiki"). Share facts naturally without mentioning internal section headings."""

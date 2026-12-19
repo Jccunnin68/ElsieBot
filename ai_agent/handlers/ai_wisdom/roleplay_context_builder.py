@@ -208,51 +208,13 @@ class RoleplayContextBuilder:
             except Exception as e:
                 print(f"      ⚠️  Error in approach-specific guidance: {e}")
             
-            # 7. Core Memory & Relationship Context (Essential for Elsie's personality)
+            # 7. Core Memory & Relationship Context (cached fast GIN-indexed lookup)
             memory_context = self._load_memory_context()
             if memory_context:
                 context_parts.append("\n=== ELSIE'S CORE MEMORIES & RELATIONSHIPS ===")
                 context_parts.append(memory_context)
-            
-            # 8. Database content retrieval for enhanced context (with comprehensive error handling)
-            context_parts.append(f"\n=== ADDITIONAL CONTEXT ===")
-            try:
-                # Get content filter service
-                content_filter = get_content_filter_service()
-                
-                # Import content retriever via service container
-                from ..service_container import get_content_retriever
-                content_retriever = get_content_retriever()
-                
-                # Create a basic query structure for roleplay content
-                roleplay_query = {
-                    'type': 'general',
-                    'query': user_message,
-                    'category': 'general'
-                }
-                
-                # Retrieve relevant content for roleplay
-                retrieval_results = content_retriever.get_content(roleplay_query)
-                
-                if retrieval_results and len(retrieval_results) > 0:
-                    # Use the first result's content
-                    content = retrieval_results[0].get('raw_content', '')
-                    if content and not content_filter.is_fallback_response(content):
-                        # Truncate content to reasonable length
-                        max_content_length = 500
-                        if len(content) > max_content_length:
-                            content = content[:max_content_length] + "..."
-                        context_parts.append(f"Relevant Database Content: {content}")
-                    else:
-                        context_parts.append("Database content: Using base roleplay knowledge")
-                else:
-                    context_parts.append("Database content: No specific content found, using base knowledge")
-                    
-            except Exception as e:
-                print(f"      ⚠️  Error retrieving database content: {e}")
-                context_parts.append("Database content: Not available, using base knowledge")
-            
-            # 9. Current message context
+
+            # 8. Current message context (fresh per-message DB grounding is appended by roleplay_handler)
             context_parts.append(f"\n=== CURRENT INTERACTION ===")
             # Sanitize user message for display
             safe_user_message = user_message.replace('\n', ' ').replace('\r', ' ')[:200]
@@ -318,47 +280,51 @@ Respond naturally as Elsie in character, maintaining the Star Trek setting and h
     
     def _load_memory_context(self) -> str:
         """
-        Load Elsie's core memories and relationships for roleplay context.
-        
-        This includes:
-        - Stardancer log summary
-        - Core relationships (Maeve, Marcus, Sif)
-        - Self-knowledge about Elsie
-        
-        Returns:
-            Formatted memory context string
+        Load Elsie's core memories and relationships for roleplay context using fast
+        indexed DB lookups, cached in memory so roleplay turns stay fast.
         """
+        cached = getattr(self, "_cached_memory_context", None)
+        if cached:
+            return cached
+
         try:
-            print(f"      🧠 LOADING CORE MEMORY CONTEXT...")
-            
+            from ..service_container import get_db_controller
+            from ..ai_knowledge.database_grounding import _clean_snippet, _title_only_search
+
+            db = get_db_controller()
             memory_parts = []
-            
-            # 1. Load Stardancer log summary
-            log_summary = self._get_stardancer_log_summary()
-            if log_summary:
-                memory_parts.append("STARDANCER RECENT ACTIVITY:")
-                memory_parts.append(log_summary)
-            
-            # 2. Load core relationships
-            relationships = self._get_core_relationships()
-            if relationships:
-                memory_parts.append("\nCORE RELATIONSHIPS:")
-                memory_parts.append(relationships)
-            
-            # 3. Load self-knowledge
-            self_knowledge = self._get_elsie_self_knowledge()
-            if self_knowledge:
-                memory_parts.append("\nELSIE'S SELF-KNOWLEDGE:")
-                memory_parts.append(self_knowledge)
-            
-            if memory_parts:
-                result = "\n".join(memory_parts)
-                print(f"      ✅ Memory context loaded: {len(result)} characters")
-                return result
+
+            core_people = [
+                ("Maeve Blaine", "best friend, daughter of Captain Marcus Blaine, mother Niaev in stasis"),
+                ("Marcus Blaine", "Captain of the USS Stardancer, father of Maeve"),
+                ("Commander Sif", "idol and role model for photonic lifeforms like Elsie"),
+                ("Niaev", "Maeve's mother, in permanent stasis"),
+            ]
+            rel_lines = []
+            for name, note in core_people:
+                hits = _title_only_search(db, name, limit=1, log_filter="wiki_only")
+                if hits:
+                    snippet = _clean_snippet(hits[0].get("raw_content") or "", limit=220)
+                    rel_lines.append(f"• {name}: {note} ({snippet})")
+                else:
+                    rel_lines.append(f"• {name}: {note}")
+            memory_parts.append("CORE RELATIONSHIPS:\n" + "\n".join(rel_lines))
+
+            elsie_hits = _title_only_search(db, "Elsie", limit=1, log_filter="wiki_only")
+            if elsie_hits:
+                elsie_bio = _clean_snippet(elsie_hits[0].get("raw_content") or "", limit=600)
+                memory_parts.append("\nELSIE'S SELF-KNOWLEDGE:\n" + elsie_bio)
             else:
-                print(f"      ⚠️  No memory context available")
-                return ""
-                
+                memory_parts.append(
+                    "\nELSIE'S SELF-KNOWLEDGE:\n"
+                    "Elsie is a holographic bartender and stellar cartographer aboard the USS Stardancer "
+                    "who runs Dizzy Lizzy's Bar and is close friends with the crew, especially Maeve Blaine."
+                )
+
+            result = "\n".join(memory_parts)
+            self._cached_memory_context = result
+            print(f"      ✅ Memory context loaded & cached: {len(result)} characters")
+            return result
         except Exception as e:
             print(f"      ❌ Error loading memory context: {e}")
             return ""
