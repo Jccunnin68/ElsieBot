@@ -8,7 +8,7 @@ strategy during roleplay, using a powerful LLM to act as a "Roleplay Director."
 from typing import Dict, List
 import json
 
-from config import OLLAMA_ATTENTION_MODEL, OLLAMA_ATTENTION_URL
+from config import OLLAMA_VOICE_MODEL, OLLAMA_VOICE_URL
 from ..local_gemma import LocalGemma
 from ..ai_logic.response_decision import ResponseDecision
 from .state_manager import RoleplayStateManager
@@ -16,65 +16,82 @@ from .state_manager import RoleplayStateManager
 
 class AttentionEngine:
     """
-    An engine that uses an LLM to decide on the optimal roleplay strategy.
+    Lightweight, prompt-driven roleplay participation gate using the uncensored
+    roleplay model (Wayfarer-12B) so adult/mature scenes are never filtered or
+    tone-policed by safety-biased classifier models.
     """
     def __init__(self, model_name=None):
-        """
-        Initializes the AttentionEngine with the local Gemma attention container.
-        Dependencies injected after initialization.
-        """
-        self.client = LocalGemma(OLLAMA_ATTENTION_URL, model_name or OLLAMA_ATTENTION_MODEL)
-        self.emotion_engine = None  # Will be injected via service container
+        self.client = LocalGemma(OLLAMA_VOICE_URL, model_name or OLLAMA_VOICE_MODEL, engine_key="voice")
+        self.emotion_engine = None
 
     def determine_response_strategy(self, user_message: str, conversation_history: List[Dict], rp_state: RoleplayStateManager) -> ResponseDecision:
         """
-        Analyzes the conversational context and determines the best roleplay
-        response strategy for Elsie.
-
-        Args:
-            user_message: The latest message from the user.
-            conversation_history: The recent history of the conversation.
-            rp_state: The current state of the roleplay.
-
-        Returns:
-            A ResponseDecision object containing the chosen strategy.
+        Decide ONLY whether Elsie should respond to the latest roleplay turn.
+        Leaves tone, emotion, and character reaction entirely to Elsie's main prompt.
         """
         if not user_message or not self.client.configured:
-            return ResponseDecision(needs_ai_generation=False, strategy={'approach': 'roleplay_listening', 'reasoning': 'No message or local model.'})
+            return ResponseDecision(needs_ai_generation=False, strategy={'approach': 'roleplay_listening'})
 
         try:
-            # 1. Get emotional context (lazy load emotion engine)
-            if self.emotion_engine is None:
-                from ..service_container import get_emotion_engine
-                self.emotion_engine = get_emotion_engine()
-            
-            emotional_analysis = self.emotion_engine.analyze_emotion(user_message)
+            recent_lines = []
+            for msg in (conversation_history or [])[-4:]:
+                if isinstance(msg, dict):
+                    role = msg.get('author') or msg.get('role', 'user')
+                    content = (msg.get('content') or '').strip()
+                    if content:
+                        recent_lines.append(f"{role}: {content[:240]}")
+            history_str = "\n".join(recent_lines) if recent_lines else "None"
 
-            # 2. Build the comprehensive prompt
-            prompt = self._build_prompt(user_message, conversation_history, rp_state, emotional_analysis)
-            
-            # 3. Get the strategy from the LLM (bounded JSON output for low latency)
+            prompt = f"""You are deciding whether Elsie (the bartender/character in an active adult Star Trek roleplay) should take a turn replying to the latest message.
+
+RECENT TRANSCRIPT:
+{history_str}
+
+LATEST MESSAGE:
+"{user_message}"
+
+RULES:
+- Return should_respond = true if the message addresses Elsie, speaks to her, approaches/interacts with her, propositions/teases/flirts with her, or continues an ongoing exchange with her.
+- Return should_respond = false ONLY if two other characters are clearly having a private side conversation with each other that does not involve Elsie.
+
+Return ONLY valid JSON: {{"should_respond": true}} or {{"should_respond": false}}."""
+
             response_text = self.client.generate(
                 prompt,
-                temperature=0.3,
+                temperature=0.0,
                 json_mode=True,
-                max_tokens=160,
+                max_tokens=40,
+                timeout=30,
             )
-            strategy_decision = self._parse_strategy_response(response_text)
-
-            print(f"   🎬 ATTENTION ENGINE DECISION: {strategy_decision}")
-
-            # 4. Construct the final ResponseDecision
-            # The 'context_prompt' will be built later by the context builders.
-            # The engine's job is just to decide the *strategy*.
+            should_respond = self._parse_should_respond(response_text)
+            approach = 'roleplay_active' if should_respond else 'roleplay_listening'
+            print(f"   🎬 ATTENTION ENGINE DECISION: should_respond={should_respond} (approach={approach})")
             return ResponseDecision(
-                needs_ai_generation=strategy_decision.get('should_respond', False),
-                strategy=strategy_decision
+                needs_ai_generation=should_respond,
+                strategy={'should_respond': should_respond, 'approach': approach},
             )
 
         except Exception as e:
-            print(f"   ❌ ERROR in AttentionEngine: {e}")
-            return ResponseDecision(needs_ai_generation=False, strategy={'approach': 'roleplay_error', 'reasoning': 'Error in AttentionEngine.'})
+            print(f"   ⚠️ AttentionEngine check error ({e}) — proceeding with active roleplay prompt")
+            return ResponseDecision(
+                needs_ai_generation=True,
+                strategy={'should_respond': True, 'approach': 'roleplay_active'},
+            )
+
+    def _parse_should_respond(self, response_text: str) -> bool:
+        try:
+            cleaned = (response_text or "").strip()
+            if "```" in cleaned:
+                cleaned = cleaned.replace("```json", "").replace("```", "").strip()
+            start = cleaned.find("{")
+            end = cleaned.rfind("}")
+            if start != -1 and end != -1:
+                data = json.loads(cleaned[start:end + 1])
+                if isinstance(data, dict) and "should_respond" in data:
+                    return bool(data["should_respond"])
+        except Exception:
+            pass
+        return "false" not in (response_text or "").lower()
 
     def analyze_dgm_scene_context(self, dgm_text: str) -> Dict:
         """

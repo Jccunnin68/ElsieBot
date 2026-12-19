@@ -13,7 +13,8 @@ Elsie is a modular, multi-engine AI agent designed for context-aware conversatio
   - `gemma-knowledge` (`gemma3:1b`): Knowledge support engine.
 - **Fast Wiki-First PostgreSQL Grounding**: Every lore query hits `elsiebrain_db` (`wiki_pages`) via GIN-indexed full-text + typo-resilient title lookup (checking wiki articles before raw mission logs), extracts in-universe Stardates from log openings while stripping out-of-character real-world filing dates, and prevents lore hallucination.
 - **Standard Mode (Analytical Assistant + Live Web Search)**: Helpful, analytical, warm, candid, and inquisitive assistant with full general knowledge, coding, math, and translation abilities, plus automatic keyless live internet search (`ddgs` with Google News RSS and Wikimedia fallbacks) for current events and real-world facts.
-- **Roleplay Mode (Dizzy Lizzy's Bar, USS Stardancer)**: Triggered by `[DGM]` scene posts, with fast GPU attention/emotion routing, cached crew/relationship bios, verified house drink menu grounding, and candid adult lounge dialogue.
+- **Roleplay Mode (Dizzy Lizzy's Bar, USS Stardancer)**: Triggered by `[DGM]` scene posts, with fast GPU attention/emotion routing, multi-turn conversation continuity (anti-repetition), cached crew/relationship bios, verified house drink menu grounding, and candid adult lounge dialogue.
+- **Persistent Character Memory & Evolving Demeanor**: PostgreSQL-backed character memory tables (`character_memories`, `character_interaction_logs`, `character_memory_nodes`, `channel_conversation_log`) updated asynchronously in the background after each reply (`ai_agent/handlers/ai_memory/`). Elsie remembers individual characters across sessions, tracks an evolving demeanor score (`-100` hostile to `+100` close) per character, and adjusts her emotional tone naturally based on how each character has treated her.
 
 ## Architecture
 
@@ -55,7 +56,7 @@ The agent employs a decoupled, engine-driven architecture. For a detailed explan
    docker compose -f docker-compose.db.yml -f docker-compose.yml up -d --build
    ```
    - Local Web Chat UI: `http://localhost:4177`
-   - AI Agent API: `http://localhost:8000` (`/process`, `/status`, `/health`, `/menu`, `/diagnostics/thinking`)
+   - AI Agent API: `http://localhost:8000` (`/process`, `/status`, `/health`, `/menu`, `/memory/characters`, `/diagnostics/thinking`)
    - Discord Bot is optional behind the `discord` profile (`--profile discord`).
 
 3. **Frontend hot-reload development (optional):**
@@ -96,7 +97,16 @@ The agent automatically routes messages through `ResponseRouter`:
 - `*Tavi walks up to the bar.* "A synthale, please."` (Interacting within a session)
 - `[DGM] End scene.` or `[DGM][END]` (Ends a session)
 
-**Purpose and methodlogies:**
+### 3. Character Memory & Evolving Demeanor
+- **Multi-turn continuity**: Both Standard Mode and Roleplay Mode pass recent alternating `user`/`assistant` conversation turns to `gemma-voice` (with server-side fallback in `channel_conversation_log`) and enforce anti-repetition guidelines so Elsie never loops greetings or actions.
+- **Per-character database tables**:
+  - `character_memories`: Tracks each character's rolling summary, `demeanor_score` (`-100` to `+100`), `demeanor_label` (`hostile`, `cold`, `wary`, `neutral`, `friendly`, `warm`, `close`), and `demeanor_notes`.
+  - `character_interaction_logs`: Foreign-key linked log of every exchange with `sentiment_tag`, `demeanor_delta`, `demeanor_after`, and reason.
+  - `character_memory_nodes`: Deduplicated atomic facts, preferences, events, and impressions linked to both the character and originating interaction log.
+- **Asynchronous background updates**: After Elsie replies, `CharacterMemoryService` runs a background worker (`gemma-voice` / `Wayfarer-12B`, JSON mode) to decide demeanor shifts and new memory nodes without slowing down responses.
+- **Inspection endpoints**: `GET /memory/characters`, `GET /memory/characters/{name}`, and `DELETE /memory/characters/{name}`.
+
+**Purpose and Methodologies:**
 - The original purpose of elsie was to test the AI driven coding paradigm. First Elsie's code was generated with aroudn 200 one line behaviour prompts into cursor's agent running anthropics claude 4.0 I specifically limited myself to take what it gave me test it and then correct rather than rollback. This was done to test the "no experience" coding capabilities of the system. The budget for this project was 500 calls. Broken down into a budget of 200 for initial generation, 150 for first stage refactor to add a complicated new feature (roleplaying feature) and finally the remaining prompts would be for a full conversion to an agentic model.
 - At each phase of the project I "upgraded" my thinking. Allowing myself to do more. In stage 2 I operated hand and hand with the agent now running gemini 2.5 pro as we refactored the the code base into a single LLM point but heavily heuristic approached system for handling various interactions and database queries. As the system started out monolithic spread only over a few files with thousands of lines of code. The heuristic approach eventually entered a state where code maintainablilty for adding new features and refining feature sets to work within the limits of a single LLM lead to fail over. This combined with datasource issues due to the MediaWiki's esoteric data imports, eventually lead the project to enter phase three.
 - Phase three was a comprehensive design overhaul to a fully agentic system migrating logic from a heuristic engine powering prompts to a neural net powering the final response. During this process complex prompts that provided architectural goals were provided to gemini 2.5 to create the plan while the work was offloaded at times to background agents. Each module was refactored from the heuristic rules to its own seperated concerns until eventually the architecture was clean.

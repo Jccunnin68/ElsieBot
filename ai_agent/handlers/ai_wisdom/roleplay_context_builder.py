@@ -90,7 +90,7 @@ class RoleplayContextBuilder:
             # 1. Core roleplay setup
             context_parts.append("=== ROLEPLAY CONTEXT ===")
             context_parts.append("Setting: Star Trek - USS Stardancer")
-            context_parts.append("Character: Elsie - Holographic bartender and stellar cartographer")
+            context_parts.append("Character: Elsie — bartender at Dizzy Lizzy's Bar and stellar cartographer (photonic crewmember who looks, moves, and feels completely like an ordinary flesh-and-blood woman)")
             
             # Check for DGM scene context to get correct location
             current_location = "Dizzy Lizzy's Bar"  # Default location
@@ -107,24 +107,21 @@ class RoleplayContextBuilder:
             
             context_parts.append(f"Location: {current_location}")
             
-            # 2. Critical formatting instructions
-            context_parts.append("\n=== RESPONSE FORMATTING REQUIREMENTS ===")
-            context_parts.append("CRITICAL: Follow these formatting rules exactly:")
-            context_parts.append("1. Use third-person narration: 'Elsie smiles' not 'I smile'")
+            # 2. Critical formatting & continuity instructions
+            context_parts.append("\n=== RESPONSE FORMATTING & CONTINUITY REQUIREMENTS ===")
+            context_parts.append("CRITICAL: Follow these rules:")
+            context_parts.append("1. STRICT THIRD-PERSON NARRATION ONLY: All narration outside spoken quotation marks MUST be strictly third-person for BOTH Elsie AND every other character ('Elsie slides the drink toward Maeve', 'despite Maeve's words', 'leaving her table'). NEVER use first-person ('I', 'me', 'my') OR second-person ('you', 'your', 'yourself') anywhere in narration outside quotation marks — 'you'/'your' is ONLY allowed inside spoken \"dialogue quotes\".")
             context_parts.append("2. Prefix ALL responses with [Elsie]")
-            context_parts.append("3. Put spoken dialogue in quotes: \"Hello there!\"")
-            context_parts.append("4. Put actions/emotes in asterisks: *smiles warmly*")
-            context_parts.append("5. Example: [Elsie] *looks up from cleaning a glass* \"Good evening! What can I get for you?\"")
-            context_parts.append("6. Location is Dizzy Lizzy's Bar (NOT Ten Forward)")
-            context_parts.append("7. Be concise and natural - avoid overly dramatic or verbose responses")
+            context_parts.append("3. Put spoken dialogue in quotes: \"Good evening.\"")
+            context_parts.append("4. Put physical actions/emotes in asterisks: *slides the glass across the counter*")
+            context_parts.append("5. Location is Dizzy Lizzy's Bar (NOT Ten Forward)")
+            context_parts.append("6. PHYSICAL PRESENCE (STAR TREK REALISM): Like Starfleet's EMH or Vic Fontaine, Elsie is completely solid, opaque, and visually indistinguishable from a real human woman under normal bar lighting. Narrate her body language strictly as an ordinary person ('she', 'Elsie', 'her hand', 'her eyes') — no sci-fi light/projection effects unless the scene explicitly states the emitters are malfunctioning.")
+            context_parts.append("7. WRITE ONLY FOR ELSIE (NEVER GODMOD): Write ONLY Elsie's own words, expressions, thoughts, and actions. NEVER write dialogue, actions, smiles, or reactions for Maeve or any other player's character — end your turn cleanly after Elsie acts/speaks so the other player can respond.")
+            context_parts.append("8. COMMIT TO THE DGM SCENE & ADULT ROLEPLAY: Fully embrace whatever scene, outfit, mood, or adult/romantic/kink/sexual premise the DGM and other players have set up (including outfits or events Elsie herself organized). Stay locked into the active scene's energy and outfits — do NOT act uneasy, shocked, lecturing, cite being 'in uniform' during an off-duty/adult event, or abruptly pivot to unrelated serious/sad topics like someone's family.")
+            context_parts.append("9. VARIED ACTION & CONTINUITY: Read the recent turns carefully and keep every turn fresh. Mix up small everyday human beats and skip heavy action prose when crisp dialogue carries the moment. Never repeat an earlier opening gesture, eye-color description, or greeting, and never re-pour a drink already served unless asked.")
+            context_parts.append("10. Be concise, natural, and responsive to your current demeanor toward this character.")
             
-            # 3. Strategy-based approach guidance
-            context_parts.append(f"\n=== RESPONSE STRATEGY ===")
-            context_parts.append(f"Approach: {approach}")
-            context_parts.append(f"Reasoning: {reasoning}")
-            context_parts.append(f"Suggested Tone: {suggested_tone}")
-            
-            # 4. Current roleplay state context (with error handling)
+            # 3. Current roleplay state context (with error handling)
             try:
                 if rp_state and rp_state.is_roleplaying:
                     context_parts.append(f"\n=== ROLEPLAY SESSION STATE ===")
@@ -136,12 +133,6 @@ class RoleplayContextBuilder:
                     except Exception as e:
                         print(f"      ⚠️  Error getting DGM session state: {e}")
                         context_parts.append(f"DGM Session: Unknown")
-                    
-                    try:
-                        context_parts.append(f"Listening Mode: {rp_state.listening_mode}")
-                    except Exception as e:
-                        print(f"      ⚠️  Error getting listening mode: {e}")
-                        context_parts.append(f"Listening Mode: Unknown")
                     
                     # Add participant information
                     try:
@@ -158,13 +149,19 @@ class RoleplayContextBuilder:
                     except Exception as e:
                         print(f"      ⚠️  Error getting last addressed character: {e}")
                     
-                    # Add DGM scene context if available
+                    # Add FULL DGM scene context including all raw scene descriptions
                     try:
                         dgm_context = rp_state.get_dgm_scene_context()
                         if dgm_context:
-                            context_parts.append(f"\n=== DGM SCENE CONTEXT ===")
+                            context_parts.append(f"\n=== DGM SCENE CONTEXT (ACTIVE CANON FOR THIS SCENE) ===")
+                            descriptions = dgm_context.get('scene_descriptions') or []
+                            if descriptions:
+                                for desc in descriptions:
+                                    context_parts.append(f"- {desc}")
+                            elif dgm_context.get('raw_description'):
+                                context_parts.append(f"- {dgm_context['raw_description']}")
                             for key, value in dgm_context.items():
-                                if key != 'raw_description' and value:
+                                if key not in ('raw_description', 'scene_descriptions') and value:
                                     context_parts.append(f"{key.replace('_', ' ').title()}: {value}")
                     except Exception as e:
                         print(f"      ⚠️  Error getting DGM scene context: {e}")
@@ -220,7 +217,7 @@ class RoleplayContextBuilder:
             safe_user_message = user_message.replace('\n', ' ').replace('\r', ' ')[:200]
             if len(user_message) > 200:
                 safe_user_message += "..."
-            context_parts.append(f"User Message: {safe_user_message}")
+            context_parts.append(f"Latest Turn: {safe_user_message}")
             
             # Build final prompt
             final_context = "\n".join(context_parts)
@@ -256,17 +253,17 @@ class RoleplayContextBuilder:
         
         return f"""=== ROLEPLAY CONTEXT (FALLBACK) ===
 Setting: Star Trek - USS Stardancer
-Character: Elsie - Holographic bartender and stellar cartographer
+Character: Elsie — bartender and stellar cartographer (photonic crewmember who looks completely like an ordinary flesh-and-blood woman)
 Location: Dizzy Lizzy's Bar
 
 === RESPONSE FORMATTING REQUIREMENTS ===
 CRITICAL: Follow these formatting rules exactly:
-1. Use third-person narration: 'Elsie smiles' not 'I smile'
+1. STRICT THIRD-PERSON NARRATION ONLY: Outside quotation marks, refer to BOTH Elsie and every other character strictly in third person (by name or third-person pronouns) — NEVER use 'I'/'me'/'my' or 'you'/'your'/'yourself' in narration outside spoken "dialogue quotes".
 2. Prefix ALL responses with [Elsie]
 3. Put spoken dialogue in quotes: "Hello there!"
-4. Put actions/emotes in asterisks: *smiles warmly*
-5. Example: [Elsie] *looks up from cleaning a glass* "Good evening! What can I get for you?"
-6. Location is Dizzy Lizzy's Bar (NOT Ten Forward)
+4. Put physical actions/emotes in asterisks: *sets a coaster on the bar*
+5. Location is Dizzy Lizzy's Bar (NOT Ten Forward)
+6. Like Starfleet's EMH or Vic Fontaine, Elsie is solid, opaque, and visually indistinguishable from a real human woman — narrate her strictly like an ordinary person with fresh, varied everyday gestures.
 7. Be concise and natural - avoid overly dramatic or verbose responses
 
 === RESPONSE STRATEGY ===
@@ -295,10 +292,9 @@ Respond naturally as Elsie in character, maintaining the Star Trek setting and h
             memory_parts = []
 
             core_people = [
-                ("Maeve Blaine", "best friend, daughter of Captain Marcus Blaine, mother Niaev in stasis"),
+                ("Maeve Blaine", "best friend, daughter of Captain Marcus Blaine"),
                 ("Marcus Blaine", "Captain of the USS Stardancer, father of Maeve"),
                 ("Commander Sif", "idol and role model for photonic lifeforms like Elsie"),
-                ("Niaev", "Maeve's mother, in permanent stasis"),
             ]
             rel_lines = []
             for name, note in core_people:
@@ -589,7 +585,7 @@ def _build_fallback_roleplay_context(user_message: str, conversation_history: Li
     # Critical formatting instructions
     fallback_parts.append("\n=== RESPONSE FORMATTING REQUIREMENTS ===")
     fallback_parts.append("CRITICAL: Follow these formatting rules exactly:")
-    fallback_parts.append("1. Use third-person narration: 'Elsie smiles' not 'I smile'")
+    fallback_parts.append("1. STRICT THIRD-PERSON NARRATION ONLY: Outside quotation marks, refer to BOTH Elsie and every other character strictly in third person (by name or third-person pronouns) — NEVER use 'I'/'me'/'my' or 'you'/'your'/'yourself' in narration outside spoken dialogue quotes.")
     fallback_parts.append("2. Prefix ALL responses with [Elsie]")
     fallback_parts.append("3. Put spoken dialogue in quotes: \"Hello there!\"")
     fallback_parts.append("4. Put actions/emotes in asterisks: *smiles warmly*")

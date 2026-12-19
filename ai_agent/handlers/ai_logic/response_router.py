@@ -52,7 +52,7 @@ def route_message(
         return _handle_roleplay_message_properly(user_message, history, channel_context)
     
     # Route to standard handler for non-roleplay scenarios
-    return handle_standard_message(user_message, history)
+    return handle_standard_message(user_message, history, channel_context)
 
 
 def handle_cross_channel_busy(rp_state, channel_context: Dict[str, Any]) -> str:
@@ -60,7 +60,7 @@ def handle_cross_channel_busy(rp_state, channel_context: Dict[str, Any]) -> str:
     Handle cross-channel messages when Elsie is busy roleplaying in another channel.
     """
     current_channel = rp_state.roleplay_channel_name or "another channel"
-    busy_message = f"*interface flickers briefly* I'm currently engaged in roleplay in #{current_channel}. "
+    busy_message = f"I'm currently engaged in roleplay in #{current_channel}. "
     busy_message += "I'll be available for other interactions once that session concludes."
     return busy_message
 
@@ -86,10 +86,29 @@ def _handle_roleplay_message_properly(user_message: str, conversation_history: l
             return response or ""
         
         # Otherwise, generate AI response
-        from ..service_container import get_ai_engine
+        from ..service_container import get_ai_engine, get_character_memory_service
         ai_engine = get_ai_engine()
         with thinking_monitor.stage("generate_roleplay_reply", decision.strategy.get("approach")):
-            return ai_engine.generate_response_with_decision(decision, user_message, conversation_history)
+            reply = ai_engine.generate_response_with_decision(decision, user_message, conversation_history)
+
+        # Asynchronously update persistent character memory, interaction logs, and demeanor
+        try:
+            memory_service = get_character_memory_service()
+            speaker_name = decision.strategy.get("speaker_name") or memory_service.resolve_speaker(
+                user_message, channel_context
+            )
+            channel_id = (channel_context or {}).get("channel_id") or (channel_context or {}).get("session_id")
+            memory_service.schedule_async_update(
+                speaker_name=speaker_name,
+                channel_id=channel_id,
+                mode="roleplay",
+                user_message=user_message,
+                elsie_response=reply,
+            )
+        except Exception as mem_exc:
+            print(f"   ⚠️ Failed to schedule roleplay memory update: {mem_exc}")
+
+        return reply
             
     except Exception as e:
         print(f"Error in proper roleplay handler: {e}")
@@ -133,13 +152,17 @@ def handle_roleplay_message(user_message: str, conversation_history: list) -> st
         return "I'm experiencing some technical difficulties during roleplay. Please try again in a moment."
 
 
-def handle_standard_message(user_message: str, conversation_history: Optional[list] = None) -> str:
+def handle_standard_message(
+    user_message: str,
+    conversation_history: Optional[list] = None,
+    channel_context: Optional[Dict[str, Any]] = None,
+) -> str:
     """
     Handle standard (non-roleplay) messages.
     All messages go through the LLM with appropriate contextual information.
     """
     # Import services from service container
-    from ..service_container import get_ai_engine
+    from ..service_container import get_ai_engine, get_character_memory_service
     from ..ai_knowledge.database_grounding import lookup_database_context
     from ..ai_knowledge.web_search import (
         _is_direct_llm_task,
@@ -147,7 +170,15 @@ def handle_standard_message(user_message: str, conversation_history: Optional[li
         _is_lore_only_query,
         lookup_web_context,
     )
-    history = conversation_history or []
+    memory_service = get_character_memory_service()
+    channel_id = (channel_context or {}).get("channel_id") or (channel_context or {}).get("session_id")
+    history = memory_service.get_effective_conversation_history(
+        channel_id=channel_id,
+        client_history=conversation_history or [],
+        limit=14,
+    )
+    speaker_name = memory_service.resolve_speaker(user_message, channel_context)
+    character_memory_block = memory_service.get_memory_prompt_block(speaker_name)
     
     try:
         # Skip local Starfleet archive lookup for pure general LLM tasks (translations, coding, math)
@@ -176,10 +207,31 @@ def handle_standard_message(user_message: str, conversation_history: Optional[li
             query_type=grounding['query_type'],
         )
 
+        # Run context-aware EmotionEngine as an advisory emotional intelligence read
+        from ..service_container import get_emotion_engine
+        demeanor_summary = ""
+        if speaker_name:
+            try:
+                prof = memory_service.store.get_character_profile(speaker_name, node_limit=0, log_limit=0)
+                if prof:
+                    demeanor_summary = f"{prof.get('demeanor_label', 'neutral')} ({float(prof.get('demeanor_score', 0.0)):+.0f})"
+            except Exception:
+                pass
+        emotion_engine = get_emotion_engine()
+        with thinking_monitor.stage("emotion_analysis", "standard"):
+            emotion_read = emotion_engine.analyze_emotion(
+                text=user_message,
+                recent_history=history[-3:],
+                scene_summary="Standard direct conversation",
+                character_demeanor=demeanor_summary,
+                mode="standard",
+            )
+        emotion_advisory_block = emotion_engine.format_advisory_block(emotion_read)
+
         # Detect contextual information to pass to LLM
         context_info = _detect_message_context(user_message)
         
-        # Build strategy with database grounding, web search, and contextual information
+        # Build strategy with database grounding, web search, character memory, emotional read, and contextual information
         strategy = {
             'approach': 'simple_chat',
             'context_type': context_info['type'],
@@ -194,16 +246,33 @@ def handle_standard_message(user_message: str, conversation_history: Optional[li
             'web_search_block': web_context['prompt_block'],
             'has_web_matches': web_context['has_matches'],
             'web_search_used': web_context['searched'],
+            'character_memory_block': character_memory_block,
+            'emotion_advisory_block': emotion_advisory_block,
+            'speaker_name': speaker_name,
         }
         
         # Always use AI engine - no mocking responses
         ai_engine = get_ai_engine()
         with thinking_monitor.stage("generate_standard_reply", context_info.get("type")):
             if hasattr(ai_engine, 'generate_ai_response'):
-                return ai_engine.generate_ai_response(user_message, strategy, history)
+                reply = ai_engine.generate_ai_response(user_message, strategy, history)
             else:
                 # Fallback if method name is different
-                return ai_engine.generate_response_with_strategy(user_message, strategy, history)
+                reply = ai_engine.generate_response_with_strategy(user_message, strategy, history)
+
+        # Asynchronously update persistent character memory, interaction logs, and demeanor
+        try:
+            memory_service.schedule_async_update(
+                speaker_name=speaker_name,
+                channel_id=channel_id,
+                mode="standard",
+                user_message=user_message,
+                elsie_response=reply,
+            )
+        except Exception as mem_exc:
+            print(f"   ⚠️ Failed to schedule standard memory update: {mem_exc}")
+
+        return reply
         
     except Exception as e:
         print(f"Error in standard handler: {e}")

@@ -569,15 +569,22 @@ class RoleplayStateManager:
     
     def store_dgm_scene_context(self, scene_context: Dict):
         """
-        PHASE 2C: Store DGM scene context for use in future responses.
-        This allows Elsie to understand and reference the scene setting.
+        Store and accumulate DGM scene context for use in future responses.
+        Preserves prior scene descriptions so follow-up DGM posts add to the scene
+        instead of erasing the initial setup.
         """
-        if scene_context:
-            self.dgm_scene_context.update(scene_context)
-            print(f"   🎬 DGM SCENE CONTEXT STORED:")
-            for key, value in scene_context.items():
-                if key != 'raw_description':  # Don't log the full description
-                    print(f"      - {key}: {value}")
+        if not scene_context:
+            return
+        raw_desc = (scene_context.get('raw_description') or '').strip()
+        if raw_desc:
+            descriptions = list(self.dgm_scene_context.get('scene_descriptions') or [])
+            if raw_desc not in descriptions:
+                descriptions.append(raw_desc)
+            self.dgm_scene_context['scene_descriptions'] = descriptions[-6:]
+        for key, value in scene_context.items():
+            if value:
+                self.dgm_scene_context[key] = value
+        print(f"   🎬 DGM SCENE CONTEXT STORED ({len(self.dgm_scene_context.get('scene_descriptions') or [])} scene note(s))")
     
     def get_dgm_scene_context(self) -> Dict:
         """Get the stored DGM scene context."""

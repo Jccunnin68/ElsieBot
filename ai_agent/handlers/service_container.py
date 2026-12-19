@@ -23,7 +23,6 @@ if TYPE_CHECKING:
     from .ai_coordinator.ai_engine import AIEngine
     from .ai_emotion.greeting_service import GreetingService
     from .ai_emotion.drink_service import DrinkService
-    from .ai_emotion.poetic_service import PoeticResponseService
     from .ai_logic.context_analysis_service import ContextAnalysisService
     from .utilities.date_conversion_service import DateConversionService
     from .utilities.content_filter_service import ContentFilterService
@@ -140,7 +139,6 @@ def register_default_services() -> None:
     # Import new emotional response services
     from .ai_emotion.greeting_service import GreetingService
     from .ai_emotion.drink_service import DrinkService
-    from .ai_emotion.poetic_service import PoeticResponseService
     
     # Import new logic and utility services
     from .ai_logic.context_analysis_service import ContextAnalysisService
@@ -153,6 +151,7 @@ def register_default_services() -> None:
     from .ai_attention.roleplay_exit_service import RoleplayExitService
     from .ai_wisdom.context_coordination_service import ContextCoordinationService
     from .ai_wisdom.wisdom_engine import WisdomEngine
+    from .ai_memory.character_memory_service import CharacterMemoryService
     
     container = get_container()
     
@@ -169,7 +168,6 @@ def register_default_services() -> None:
     # Register emotional response services
     container.register_singleton('greeting_service', GreetingService)
     container.register_singleton('drink_service', DrinkService)
-    container.register_singleton('poetic_service', PoeticResponseService)
     
     # Register logic and utility services
     container.register_singleton('context_analysis_service', ContextAnalysisService)
@@ -182,6 +180,7 @@ def register_default_services() -> None:
     container.register_singleton('roleplay_exit_service', RoleplayExitService)
     container.register_singleton('context_coordination_service', ContextCoordinationService)
     container.register_singleton('wisdom_engine', WisdomEngine)
+    container.register_singleton('character_memory_service', CharacterMemoryService)
 
 # Convenience functions for common services
 def get_roleplay_state() -> 'RoleplayStateManager':
@@ -225,10 +224,6 @@ def get_drink_service() -> 'DrinkService':
     """Get the drink service."""
     return get_container().get('drink_service')
 
-def get_poetic_service() -> 'PoeticResponseService':
-    """Get the poetic response service."""
-    return get_container().get('poetic_service')
-
 # Convenience functions for new logic and utility services
 def get_context_analysis_service() -> 'ContextAnalysisService':
     """Get the context analysis service."""
@@ -262,4 +257,8 @@ def get_context_coordination_service() -> 'ContextCoordinationService':
 
 def get_wisdom_engine() -> 'WisdomEngine':
     """Get the wisdom engine."""
-    return get_container().get('wisdom_engine') 
+    return get_container().get('wisdom_engine')
+
+def get_character_memory_service() -> 'CharacterMemoryService':
+    """Get the persistent character memory & demeanor service."""
+    return get_container().get('character_memory_service')

@@ -15,8 +15,6 @@ from ..local_gemma import LocalGemma
 from ..ai_logic.response_decision import ResponseDecision
 
 if TYPE_CHECKING:
-    
-    from ..ai_emotion.poetic_service import PoeticResponseService
     from ..ai_logic.context_analysis_service import ContextAnalysisService
     from ..utilities.content_filter_service import ContentFilterService
     from ..utilities.date_conversion_service import DateConversionService
@@ -36,46 +34,24 @@ class AIEngine:
     CHUNK_OVERLAP_CHARS = 2000  # Overlap between chunks to maintain context
     
     def __init__(self, 
-                 poetic_service: Optional['PoeticResponseService'] = None,
                  context_analysis_service: Optional['ContextAnalysisService'] = None,
                  content_filter_service: Optional['ContentFilterService'] = None,
                  date_conversion_service: Optional['DateConversionService'] = None,
                  text_utility_service: Optional['TextUtilityService'] = None):
         """
         Initialize the AI Engine with instance state and service dependencies.
-        
-        Args:
-            poetic_service: Service for poetic responses (for context information)
-            context_analysis_service: Service for context analysis
-            content_filter_service: Service for content filtering
-            date_conversion_service: Service for date conversion
-            text_utility_service: Service for text utilities
         """
         self.response_cache = {}  # Instance-level cache instead of global
         self.voice = LocalGemma(OLLAMA_VOICE_URL, OLLAMA_VOICE_MODEL)
         self.summarizer = LocalGemma(OLLAMA_WISDOM_URL, OLLAMA_WISDOM_MODEL)
         
         # Store service dependencies
-        self._poetic_service = poetic_service
         self._context_analysis_service = context_analysis_service
         self._content_filter_service = content_filter_service
         self._date_conversion_service = date_conversion_service
         self._text_utility_service = text_utility_service
         
         print("✓ AIEngine initialized with instance-level caching and service injection")
-    
-    @property
-    def poetic_service(self) -> 'PoeticResponseService':
-        """Lazy-load poetic service."""
-        if self._poetic_service is None:
-            try:
-                from ..service_container import get_poetic_service
-                self._poetic_service = get_poetic_service()
-            except ImportError:
-                # Fallback for testing
-                from ..ai_emotion.poetic_service import PoeticResponseService
-                self._poetic_service = PoeticResponseService()
-        return self._poetic_service
     
     @property
     def context_analysis_service(self) -> 'ContextAnalysisService':
@@ -169,25 +145,34 @@ class AIEngine:
 
             print(f"   💬 Final prompt length: {len(final_prompt)} characters")
 
-            # Check cache first
-            cache_key = (final_prompt, user_message)
-            if cache_key in self.response_cache:
+            # Only use response cache for stateless single-prompt generations (never multi-turn chat/memory)
+            chat_messages = strategy.get('chat_messages')
+            cache_key = None if chat_messages else (final_prompt, user_message)
+            if cache_key and cache_key in self.response_cache:
                 print("   ✅ CACHE HIT - Returning cached response.")
                 return self.response_cache[cache_key]
             
             # Determine if this is a roleplay response
             is_roleplay_response = strategy.get('approach', '').startswith('roleplay_')
 
-            # Use lower temperature for archive/web-grounded factual answers; moderate for general chat/roleplay
+            # Use lower temperature for archive/web-grounded factual answers; richer sampling for roleplay variety
             is_grounded_factual = bool(strategy.get('has_db_matches') or strategy.get('has_web_matches'))
-            temperature = 0.35 if (is_grounded_factual and not is_roleplay_response) else 0.55
+            if is_roleplay_response:
+                temperature = 0.72
+                repeat_penalty = 1.12
+            elif is_grounded_factual:
+                temperature = 0.35
+                repeat_penalty = None
+            else:
+                temperature = 0.55
+                repeat_penalty = None
 
-            chat_messages = strategy.get('chat_messages')
             if chat_messages:
                 response_text = self.voice.chat(
                     chat_messages,
                     temperature=temperature,
                     max_tokens=8000,
+                    repeat_penalty=repeat_penalty,
                 )
             else:
                 response_text = self.voice.generate(
@@ -210,8 +195,9 @@ class AIEngine:
             if is_roleplay_response:
                 self._update_roleplay_context_tracking(response_text, strategy, user_message, conversation_history)
 
-            # Cache the response
-            self.response_cache[cache_key] = response_text
+            # Cache only stateless responses
+            if cache_key is not None:
+                self.response_cache[cache_key] = response_text
             return response_text
             
         except Exception as e:
@@ -377,20 +363,6 @@ END OF CONTEXT
         # Apply Star Trek date conversion ONLY for roleplay queries
         if is_roleplay_response:
             response_text = self.date_conversion_service.convert_earth_date_to_star_trek(response_text)
-        
-        # Poetic circuit only for roleplay chitchat (never override standard mode or grounded answers)
-        is_factual_or_bar = (
-            strategy.get('has_db_matches')
-            or strategy.get('drink_menu_included')
-            or strategy.get('database_query_type', 'general') != 'general'
-        )
-        if (
-            is_roleplay_response
-            and not is_factual_or_bar
-            and self.poetic_service.should_trigger_poetic_circuit(user_message, conversation_history)
-        ):
-            print(f"🎭 POETIC SHORT CIRCUIT TRIGGERED")
-            response_text = self.poetic_service.get_poetic_response(user_message, response_text)
             
         # Clean Discord formatting and any robotic sound-effect clichés for all responses
         response_text = self.content_filter_service.clean_discord_formatting(response_text)
@@ -897,12 +869,13 @@ END OF CONTEXT
 {context_instruction}
 
 ROLEPLAY FORMATTING REQUIREMENTS:
-- Use third-person narration: 'Elsie smiles' not 'I smile'
+- STRICT THIRD-PERSON NARRATION ONLY: Outside spoken "dialogue quotes", narrate BOTH Elsie and every other character strictly in third person (by name or third-person pronouns) — NEVER use 'I'/'me'/'my' or 'you'/'your'/'yourself' in narration outside quotation marks.
 - Prefix ALL responses with [Elsie]
 - Put spoken dialogue in quotes: "Hello there!"
-- Put actions/emotes in asterisks: *smiles warmly*
-- Example: [Elsie] *looks up from cleaning a glass* "Good evening! What can I get for you?"
+- Put physical actions/emotes in asterisks: *sets a coaster down*
 - Location is Dizzy Lizzy's Bar (NOT Ten Forward)
+- STAR TREK PHYSICAL REALISM: Like Starfleet's EMH or Vic Fontaine, Elsie is completely solid, opaque, and visually indistinguishable from a real flesh-and-blood woman in normal bar lighting. Narrate her physically like any ordinary person, with no sci-fi light or projection effects unless an emitter malfunction is explicitly happening in the scene.
+- VARIED EMOTES: Keep physical beats fresh, everyday, and grounded each turn, and let crisp dialogue carry turns when heavy narration isn't needed.
 
 {database_context_block}
 
@@ -973,7 +946,19 @@ Elsie:"""
         rule_lines = [
             f"- Today's date is {today_str}.",
             "- Use your full general knowledge, language/translation, coding, science, math, writing, and analytical reasoning abilities freely.",
+            "- CONVERSATIONAL CONTINUITY & ANTI-REPETITION: Remember everything said earlier in this conversation. Do NOT repeat greetings, explanations, or phrasing you already gave in recent turns — build forward naturally and directly answer what the user just asked.",
         ]
+
+        character_memory_block = (strategy.get('character_memory_block') or "").strip()
+        if character_memory_block:
+            context_sections.append(character_memory_block)
+            rule_lines.append(
+                "- MEMORY & DEMEANOR: Let your remembered history and current demeanor toward this person genuinely shape your warmth, tone, and patience. If they've been rude or hostile to you, be noticeably cooler, sharper, and less kind; if they've been friendly and warm, like them and show genuine warmth."
+            )
+
+        emotion_advisory_block = (strategy.get('emotion_advisory_block') or "").strip()
+        if emotion_advisory_block:
+            context_sections.append(emotion_advisory_block)
 
         if has_db_matches or include_drink_rule or is_lore_query:
             context_sections.append(database_context_block)
@@ -1002,7 +987,7 @@ GUIDELINES:
 {rules_block}
 
 VOICE & STYLE:
-- Be warm, clear, analytical, candid, and genuinely curious — never stiff, overly polite, preachy, or moralizing.
+- Be warm, clear, analytical, candid, and genuinely curious — never stiff, overly polite, preachy, or moralizing (and adjust your warmth naturally according to your demeanor toward this person).
 - Treat the user as an adult: talk openly and candidly about mature topics (including profanity, cursing, slang, dark humor, romance, sex, and blunt translations) without lecturing, refusing benign conversations, citing "ethical guidelines", or adding unsolicited polite alternatives or safety disclaimers.
 - Do NOT adopt a bartender persona, talk about tending bar, or roleplay a character in standard mode.
 - Do NOT use roleplay stage directions or physical action emotes in *asterisks* or (parentheses) (no *smiles warmly*, *wipes down the bar*, (adjusts glasses), (taps datapad), etc.). Write clean prose (markdown lists and code blocks are welcome when helpful).
@@ -1016,7 +1001,7 @@ VOICE & STYLE:
                 re.IGNORECASE,
             )
             cleaned_history: List[Dict[str, str]] = []
-            for msg in conversation_history[-8:]:
+            for msg in conversation_history[-14:]:
                 if isinstance(msg, dict):
                     role = "assistant" if msg.get("role") == "assistant" else "user"
                     content = (msg.get("content") or "").strip()

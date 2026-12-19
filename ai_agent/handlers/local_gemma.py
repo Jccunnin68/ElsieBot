@@ -25,6 +25,8 @@ class LocalGemma:
         max_tokens: int = None,
         top_p: float = None,
         top_k: int = None,
+        timeout: int = 300,
+        track_in_monitor: bool = True,
     ) -> str:
         if not self.configured:
             raise RuntimeError("Local Gemma URL is not configured")
@@ -46,16 +48,21 @@ class LocalGemma:
         if json_mode:
             payload["format"] = "json"
 
-        with thinking_monitor.track_llm_call(
-            self.engine_key, self.model, self.base_url, len(prompt or "")
-        ):
+        def _do_post() -> str:
             response = requests.post(
                 f"{self.base_url}/api/generate",
                 json=payload,
-                timeout=300,
+                timeout=timeout,
             )
             response.raise_for_status()
             return (response.json().get("response") or "").strip()
+
+        if track_in_monitor:
+            with thinking_monitor.track_llm_call(
+                self.engine_key, self.model, self.base_url, len(prompt or "")
+            ):
+                return _do_post()
+        return _do_post()
 
     def chat(
         self,
@@ -64,6 +71,7 @@ class LocalGemma:
         max_tokens: int = None,
         top_p: float = None,
         top_k: int = None,
+        repeat_penalty: float = None,
     ) -> str:
         if not self.configured:
             raise RuntimeError("Local Gemma URL is not configured")
@@ -75,6 +83,8 @@ class LocalGemma:
             options["top_p"] = top_p
         if top_k is not None:
             options["top_k"] = top_k
+        if repeat_penalty is not None:
+            options["repeat_penalty"] = repeat_penalty
 
         payload = {
             "model": self.model,
