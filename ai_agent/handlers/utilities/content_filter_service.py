@@ -46,12 +46,15 @@ class ContentFilterService:
             return text
         
         filtered_text = text
+        changed = False
         for pattern in self.MEETING_INFO_PATTERNS:
-            filtered_text = re.sub(pattern, "", filtered_text, flags=re.IGNORECASE | re.MULTILINE)
-        
-        # Clean up any double newlines or spaces created by the filtering
-        filtered_text = re.sub(r'\n\s*\n', '\n\n', filtered_text)
-        filtered_text = re.sub(r' +', ' ', filtered_text)
+            updated = re.sub(pattern, "", filtered_text, flags=re.IGNORECASE | re.MULTILINE)
+            if updated != filtered_text:
+                filtered_text = updated
+                changed = True
+
+        if changed:
+            filtered_text = re.sub(r'\n{3,}', '\n\n', filtered_text)
         return filtered_text.strip()
 
     def is_fallback_response(self, content: str) -> bool:
@@ -98,8 +101,9 @@ class ContentFilterService:
         # Remove Discord custom emojis
         text = re.sub(r'<:\w+:\d+>', '', text)
         
-        # Clean up extra whitespace
-        text = re.sub(r'\s+', ' ', text)
+        # Preserve line breaks, markdown lists, and code block indentation
+        text = re.sub(r'\r\n?', '\n', text)
+        text = re.sub(r'\n{3,}', '\n\n', text)
         
         return text.strip()
     

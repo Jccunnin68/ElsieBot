@@ -141,16 +141,24 @@ def handle_standard_message(user_message: str, conversation_history: Optional[li
     # Import services from service container
     from ..service_container import get_ai_engine
     from ..ai_knowledge.database_grounding import lookup_database_context
+    from ..ai_knowledge.web_search import lookup_web_context
     history = conversation_history or []
     
     try:
-        # Always check elsiebrain_db before generating an answer
+        # Always check elsiebrain_db first (fast GIN-indexed lookup)
         grounding = lookup_database_context(user_message, history)
+
+        # In standard mode, search the live internet when appropriate
+        web_context = lookup_web_context(
+            user_message,
+            has_db_matches=grounding['has_matches'],
+            query_type=grounding['query_type'],
+        )
 
         # Detect contextual information to pass to LLM
         context_info = _detect_message_context(user_message)
         
-        # Build strategy with database grounding and contextual information
+        # Build strategy with database grounding, web search, and contextual information
         strategy = {
             'approach': 'simple_chat',
             'context_type': context_info['type'],
@@ -162,6 +170,9 @@ def handle_standard_message(user_message: str, conversation_history: Optional[li
             'database_query_used': grounding['query_used'],
             'has_db_matches': grounding['has_matches'],
             'drink_menu_included': grounding['drink_menu_included'],
+            'web_search_block': web_context['prompt_block'],
+            'has_web_matches': web_context['has_matches'],
+            'web_search_used': web_context['searched'],
         }
         
         # Always use AI engine - no mocking responses

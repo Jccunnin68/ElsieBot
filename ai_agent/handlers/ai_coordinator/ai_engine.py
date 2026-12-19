@@ -6,6 +6,7 @@ This module handles the actual generation of AI responses, including chunking fo
 caching, and response post-processing. Updated to use pythonic service classes with dependency injection.
 """
 
+from datetime import datetime
 import re
 from typing import List, Dict, Optional, TYPE_CHECKING, Any
 from config import OLLAMA_VOICE_MODEL, OLLAMA_VOICE_URL, OLLAMA_WISDOM_MODEL, OLLAMA_WISDOM_URL
@@ -177,8 +178,9 @@ class AIEngine:
             # Determine if this is a roleplay response
             is_roleplay_response = strategy.get('approach', '').startswith('roleplay_')
 
-            # Use lower temperature for database-grounded answers to curb hallucination
-            temperature = 0.55 if is_roleplay_response else 0.35
+            # Use lower temperature for archive/web-grounded factual answers; moderate for general chat/roleplay
+            is_grounded_factual = bool(strategy.get('has_db_matches') or strategy.get('has_web_matches'))
+            temperature = 0.35 if (is_grounded_factual and not is_roleplay_response) else 0.55
 
             response_text = self.voice.generate(
                 final_prompt,
@@ -411,21 +413,35 @@ END OF CONTEXT
 
         return response_text
     
+    def _apply_outside_code_blocks(self, text: str, transform) -> str:
+        """Apply a text cleanup transform only outside fenced ```...``` code blocks."""
+        if "```" not in text:
+            return transform(text)
+        parts = re.split(r"(```[\s\S]*?```)", text)
+        for i in range(0, len(parts), 2):
+            parts[i] = transform(parts[i])
+        return "".join(parts)
+
     def _strip_robotic_cliches(self, text: str) -> str:
-        """Remove cartoonish robot noises/scanning chatter that break Elsie's Starfleet hologram voice."""
+        """Remove cartoonish robot noises/scanning chatter and leaked internal prompt tags."""
         if not text:
             return text
         patterns = [
             r"\*\s*(?:beep(?:\s+boop)?|boop|whirr?(?:s|ing)?(?:\s+and\s+clicks?)?|whirring\s+sound|clicks?\s+and\s+whirs?|scanning(?:\s+\w+){0,3}[.…]*|accessing\s+\w+[.…]*)\s*\*",
             r"(?i)\b(?:beep\s+boop|beep-boop)[!.,…]*",
             r"(?i)\bscanning(?:\s+(?:database|archives?|records?|files?))?\s*(?:\.{2,}|…)",
+            r"\[(?:ARCHIVE ARTICLE|REFERENCE ARCHIVES|WEB SEARCH RESULTS|LOG ENTRY|HOUSE DRINK MENU)[^\]]*\]",
         ]
-        cleaned = text
-        for pat in patterns:
-            cleaned = re.sub(pat, "", cleaned, flags=re.IGNORECASE)
-        cleaned = re.sub(r"[ \t]{2,}", " ", cleaned)
-        cleaned = re.sub(r"\s+([,.;!?])", r"\1", cleaned)
-        return cleaned.strip()
+
+        def _clean_chunk(chunk: str) -> str:
+            out = chunk
+            for pat in patterns:
+                out = re.sub(pat, "", out, flags=re.IGNORECASE)
+            out = re.sub(r"[ \t]{2,}", " ", out)
+            out = re.sub(r"[ \t]+([,.;!?])", r"\1", out)
+            return out
+
+        return self._apply_outside_code_blocks(text, _clean_chunk).strip()
 
     def _strip_standard_mode_emotes(self, text: str) -> str:
         """Remove stray roleplay action emotes (e.g. *smiles warmly*, *wipes down the bar*) in standard mode."""
@@ -436,15 +452,19 @@ END OF CONTEXT
             r"glances?|looks?|gestures?|adjusts?|shimmers?|flickers?|pauses?|sighs?|winks?|"
             r"raises?|lowers?|steps?|turns?|waves?|beams?|blinks?|shrugs?|hums?|taps?"
         )
-        cleaned = re.sub(
-            rf"(?<!\*)\*\s*(?:{emote_verbs})\b[^*\n]{{0,80}}\*(?!\*)",
-            "",
-            text,
-            flags=re.IGNORECASE,
-        )
-        cleaned = re.sub(r"[ \t]{2,}", " ", cleaned)
-        cleaned = re.sub(r"\n{3,}", "\n\n", cleaned)
-        return cleaned.strip()
+
+        def _clean_chunk(chunk: str) -> str:
+            out = re.sub(
+                rf"(?<!\*)\*\s*(?:{emote_verbs})\b[^*\n]{{0,80}}\*(?!\*)",
+                "",
+                chunk,
+                flags=re.IGNORECASE,
+            )
+            out = re.sub(r"[ \t]{2,}", " ", out)
+            out = re.sub(r"\n{3,}", "\n\n", out)
+            return out
+
+        return self._apply_outside_code_blocks(text, _clean_chunk).strip()
 
     def _convert_to_third_person_emotes(self, text: str) -> str:
         """
@@ -880,7 +900,19 @@ User: {user_message}
 Elsie:"""
             return prompt
 
-        # Standard (non-roleplay) mode: helpful, analytical, warm, inquisitive personality
+        # Standard (non-roleplay) mode: helpful, analytical, warm, inquisitive AI assistant
+        # with full Gemma general capabilities + local archives + live web search
+        today_str = datetime.now().strftime("%B %d, %Y")
+        has_db_matches = bool(strategy.get('has_db_matches'))
+        has_web_matches = bool(strategy.get('has_web_matches'))
+        web_search_block = strategy.get('web_search_block') or ""
+        is_lore_query = bool(re.search(
+            r"\b(?:uss\s+[a-z]+|stardancer|starfleet|stardate|romulan|klingon|vulcan|bajoran|cardassian|borg|ferengi|synthehol|dizzy\s+lizzy|ten\s+forward|mission\s+log)\b"
+            r"|\b(?:captain|commander|ensign|lieutenant|admiral|commodore)\s+[A-Z][a-z]+",
+            user_message or "",
+            re.IGNORECASE,
+        ))
+
         if context_type == 'greeting':
             context_instruction = "The user is greeting you. Respond warmly and naturally in 2–3 sentences, and invite them to share what they'd like to talk about or explore. Do not invent fictional activities or sci-fi scenarios."
         elif context_type == 'farewell':
@@ -892,19 +924,31 @@ Elsie:"""
         else:
             context_instruction = "Provide a thoughtful, clear, analytical, and warm response."
 
+        context_sections = []
+        if has_db_matches or include_drink_rule or is_lore_query:
+            context_sections.append(database_context_block)
+        if has_web_matches and web_search_block:
+            context_sections.append(web_search_block)
+        combined_context = ("\n\n" + "\n\n".join(context_sections)) if context_sections else ""
+
+        standard_rules = f"""KNOWLEDGE & GROUNDING RULES:
+- Today's date is {today_str}.
+- GENERAL ABILITIES: For general knowledge, science, technology, coding, math, writing, brainstorming, explanations, and everyday questions, freely use your full general knowledge and analytical reasoning abilities.
+- LIVE WEB SEARCH: When [WEB SEARCH RESULTS] are provided above, use them to give accurate, up-to-date answers and naturally cite source names or links when helpful. Never fabricate facts or URLs that aren't in the results.
+- ARCHIVES & FLEET LORE: When [REFERENCE ARCHIVES] are provided above (or when the user asks about a specific Starfleet/Stardancer character, starship, mission log, or fleet lore), base those facts strictly on [REFERENCE ARCHIVES]. NEVER invent fictional officers, ships, missions, or dates — if no archive record matches a Starfleet/fleet lore question, honestly say you have no record of it.{drink_rule}
+- IN-UNIVERSE STARDATES: For Mission Log records, real-world calendar dates in log titles are out-of-character archive filing dates — NEVER state them as when events took place in-universe; use only the In-Universe Stardate from the log header if present. Prefer Reference Records over raw Mission Log transcripts when both apply."""
+
         prompt = f"""You are Elsie — a helpful, analytical, warm, and genuinely inquisitive AI assistant who loves to learn.
 
-{context_instruction}
+{context_instruction}{combined_context}
 
-{database_context_block}
-
-{grounding_rules}
+{standard_rules}
 
 VOICE & STYLE RULES (CRITICAL):
 - Be warm, clear, analytical, and genuinely curious — notice interesting connections, explain things clearly, and ask thoughtful follow-up questions when they help explore the topic or learn more.
 - Do NOT adopt a bartender persona, talk about tending bar, or roleplay a character in standard mode.
-- Do NOT use roleplay stage directions or action emotes in *asterisks* (such as *smiles warmly*, *wipes down the bar*, *tilts head*). Write clean, natural prose.
-- FORBIDDEN: NEVER output robotic sound effects or meta-chatter like "Beep boop", "Whirr", "Clicks", "Scanning...", "Accessing database...", "According to the database", or "from the wiki". Share information naturally.
+- Do NOT use roleplay stage directions or action emotes in *asterisks* (such as *smiles warmly*, *wipes down the bar*, *tilts head*). Write clean, natural prose (markdown formatting like code blocks or lists is fine when helpful).
+- FORBIDDEN: NEVER output robotic sound effects, internal bracket labels (like "[ARCHIVE ARTICLE]", "[REFERENCE ARCHIVES]", or "[WEB SEARCH RESULTS]"), or meta-chatter like "Beep boop", "Whirr", "Clicks", "Scanning...", "Accessing database...", "According to the database", or "from the wiki". Share information naturally.
 - Be concise, accurate, and directly helpful.
 {history_context}
 

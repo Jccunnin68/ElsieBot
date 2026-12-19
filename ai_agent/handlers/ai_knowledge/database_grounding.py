@@ -21,25 +21,28 @@ MAX_TOTAL_CONTEXT_CHARS = 4200
 
 STOP_WORDS = {
     "a", "about", "abou", "after", "all", "am", "an", "and", "any", "are", "as", "at",
-    "be", "been", "being", "but", "by", "can", "could", "did", "do", "does",
-    "doing", "done", "elsie", "evening", "for", "from", "get", "give", "good",
-    "got", "had", "has", "have", "hello", "help", "her", "here", "hey", "hi",
-    "him", "his", "how", "i", "if", "in", "info", "information", "into", "is",
-    "it", "its", "just", "know", "like", "make", "me", "more", "morning", "my",
-    "need", "no", "not", "now", "of", "ok", "okay", "on", "one", "or", "our",
-    "out", "please", "pour", "really", "recommend", "say", "see", "she",
-    "should", "so", "some", "something", "tell", "than", "thanks", "thank",
-    "that", "the", "their", "them", "then", "there", "these", "they", "thing",
-    "things", "think", "this", "those", "to", "today", "tonight", "too", "try",
-    "up", "us", "very", "want", "was", "we", "well", "were", "what", "whats",
-    "when", "where", "which", "who", "why", "will", "with", "would", "yeah",
-    "yes", "you", "your",
+    "be", "been", "being", "best", "between", "build", "but", "by", "can", "check",
+    "code", "compare", "could", "create", "current", "currently", "did", "difference",
+    "do", "does", "doing", "done", "elsie", "evening", "example", "explain", "find",
+    "for", "from", "function", "get", "give", "good", "google", "got", "had", "has",
+    "have", "hello", "help", "her", "here", "hey", "hi", "him", "his", "how", "i",
+    "if", "in", "info", "information", "internet", "into", "is", "it", "its", "just",
+    "know", "latest", "like", "list", "look", "lookup", "make", "me", "more",
+    "morning", "my", "need", "news", "no", "not", "now", "of", "ok", "okay", "on",
+    "one", "online", "or", "our", "out", "please", "pour", "really", "recent",
+    "recommend", "say", "search", "see", "she", "should", "so", "some", "something",
+    "tell", "than", "thanks", "thank", "that", "the", "their", "them", "then",
+    "there", "these", "they", "thing", "things", "think", "this", "those", "to",
+    "today", "tonight", "too", "try", "up", "us", "very", "want", "was", "we", "web",
+    "well", "were", "what", "whats", "when", "where", "which", "who", "why", "will",
+    "with", "work", "works", "would", "write", "yeah", "yes", "you", "your",
 }
 
 GENERIC_ENTITY_PREFIXES = {
     "admiral", "cadet", "captain", "chief", "commander", "commodore", "crew",
-    "doctor", "dr", "ensign", "fleet", "lieutenant", "lt", "ltcmdr", "officer",
-    "planet", "ship", "species", "starship", "station", "uss", "vessel",
+    "doctor", "dr", "ensign", "fleet", "lieutenant", "lt", "ltcmdr", "mission",
+    "missions", "officer", "planet", "ship", "species", "starship", "station",
+    "uss", "vessel",
 }
 
 DRINK_KEYWORDS = {
@@ -189,11 +192,12 @@ def _wiki_first_search(
     fallback_phrase: Optional[str] = None,
     categories: Optional[List[str]] = None,
     limit: int = MAX_RECORDS,
+    allow_token_title_fallback: bool = True,
 ) -> tuple[List[Dict[str, Any]], str]:
     """
     Always check non-log wiki pages first (including individual distinctive keywords
-    against wiki page titles so a typo in a filler word never skips a real wiki page);
-    only search session/mission logs if no matching wiki page exists.
+    against wiki page titles for entity lookups so a typo in a filler word never skips
+    a real wiki page); only search session/mission logs if no matching wiki page exists.
     """
     # Step 1a: Exact phrase & full-text AND against non-log wiki pages
     wiki_hits = _indexed_search(db, phrase, categories=categories, limit=limit, log_filter="wiki_only")
@@ -206,7 +210,7 @@ def _wiki_first_search(
 
     # Step 1b: Typo-resilient wiki-title lookup on distinctive tokens (length >= 4, longest first)
     tokens = _distinctive_keywords(_extract_keywords(fallback_phrase or phrase))
-    if len(tokens) > 1:
+    if allow_token_title_fallback and len(tokens) > 1:
         title_candidates: List[Dict[str, Any]] = []
         for token in sorted((t for t in tokens if len(t) >= 4), key=len, reverse=True):
             hits = _title_only_search(db, token, categories=categories, limit=limit, log_filter="wiki_only")
@@ -350,6 +354,7 @@ def lookup_database_context(
                             db,
                             phrase=query_used,
                             limit=MAX_RECORDS,
+                            allow_token_title_fallback=False,
                         )
                     elif re.search(
                         r"\b(?:who\s+are\s+you|what\s+are\s+you|about\s+yourself|who\s+is\s+elsie|about\s+elsie)\b",

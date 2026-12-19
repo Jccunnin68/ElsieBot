@@ -94,6 +94,6 @@ def format_record_header(record: Dict[str, Any]) -> str:
         stardate = extract_log_stardate(record.get("raw_content") or "")
         stardate_label = stardate if stardate else "Not recorded at start of log"
         clean_title = strip_ooc_date_from_title(title)
-        return f"[LOG ENTRY | {clean_title}{cat_str} | In-Universe Stardate: {stardate_label}]"
+        return f"Mission Log — {clean_title}{cat_str} (In-Universe Stardate: {stardate_label})"
 
-    return f"[ARCHIVE ARTICLE] {title}{cat_str}{url_str}"
+    return f"Reference Record — {title}{cat_str}"
