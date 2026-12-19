@@ -207,10 +207,31 @@ def handle_standard_message(
             query_type=grounding['query_type'],
         )
 
+        # Run context-aware EmotionEngine as an advisory emotional intelligence read
+        from ..service_container import get_emotion_engine
+        demeanor_summary = ""
+        if speaker_name:
+            try:
+                prof = memory_service.store.get_character_profile(speaker_name, node_limit=0, log_limit=0)
+                if prof:
+                    demeanor_summary = f"{prof.get('demeanor_label', 'neutral')} ({float(prof.get('demeanor_score', 0.0)):+.0f})"
+            except Exception:
+                pass
+        emotion_engine = get_emotion_engine()
+        with thinking_monitor.stage("emotion_analysis", "standard"):
+            emotion_read = emotion_engine.analyze_emotion(
+                text=user_message,
+                recent_history=history[-3:],
+                scene_summary="Standard direct conversation",
+                character_demeanor=demeanor_summary,
+                mode="standard",
+            )
+        emotion_advisory_block = emotion_engine.format_advisory_block(emotion_read)
+
         # Detect contextual information to pass to LLM
         context_info = _detect_message_context(user_message)
         
-        # Build strategy with database grounding, web search, character memory, and contextual information
+        # Build strategy with database grounding, web search, character memory, emotional read, and contextual information
         strategy = {
             'approach': 'simple_chat',
             'context_type': context_info['type'],
@@ -226,6 +247,7 @@ def handle_standard_message(
             'has_web_matches': web_context['has_matches'],
             'web_search_used': web_context['searched'],
             'character_memory_block': character_memory_block,
+            'emotion_advisory_block': emotion_advisory_block,
             'speaker_name': speaker_name,
         }
         

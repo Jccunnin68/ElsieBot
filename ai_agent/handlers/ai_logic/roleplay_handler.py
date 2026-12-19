@@ -62,7 +62,7 @@ def handle_roleplay_message(
             )
 
         from ..ai_knowledge.database_grounding import lookup_database_context
-        from ..service_container import get_character_memory_service
+        from ..service_container import get_character_memory_service, get_emotion_engine
 
         grounding = lookup_database_context(user_message, conversation_history)
         decision.strategy['has_db_matches'] = grounding['has_matches']
@@ -78,9 +78,37 @@ def handle_roleplay_message(
             limit=14,
         )
 
+        # Run context-aware EmotionEngine as an advisory emotional intelligence read
+        dgm_ctx = rp_state.get_dgm_scene_context() or {}
+        scene_notes = dgm_ctx.get('scene_descriptions') or (
+            [dgm_ctx['raw_description']] if dgm_ctx.get('raw_description') else []
+        )
+        scene_summary = " ".join(scene_notes[-2:]) if scene_notes else "Dizzy Lizzy's Bar aboard the USS Stardancer"
+        demeanor_summary = ""
+        if speaker_name:
+            try:
+                prof = memory_service.store.get_character_profile(speaker_name, node_limit=0, log_limit=0)
+                if prof:
+                    demeanor_summary = f"{prof.get('demeanor_label', 'neutral')} ({float(prof.get('demeanor_score', 0.0)):+.0f})"
+            except Exception:
+                pass
+
+        emotion_engine = get_emotion_engine()
+        with thinking_monitor.stage("emotion_analysis", "roleplay"):
+            emotion_read = emotion_engine.analyze_emotion(
+                text=user_message,
+                recent_history=effective_history[-3:],
+                scene_summary=scene_summary,
+                character_demeanor=demeanor_summary,
+                mode="roleplay",
+            )
+        emotion_advisory_block = emotion_engine.format_advisory_block(emotion_read)
+
         memory_section = f"\n\n{character_memory_block}" if character_memory_block else ""
+        emotion_section = f"\n\n{emotion_advisory_block}" if emotion_advisory_block else ""
         grounding_footer = (
             f"{memory_section}"
+            f"{emotion_section}"
             "\n\n=== VERIFIED DATABASE & BAR GROUNDING (DO NOT HALLUCINATE) ===\n"
             f"{grounding['prompt_block']}\n\n"
             "GROUNDING & VOICE RULES:\n"

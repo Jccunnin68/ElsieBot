@@ -994,6 +994,10 @@ Elsie:"""
                 "- MEMORY & DEMEANOR: Let your remembered history and current demeanor toward this person genuinely shape your warmth, tone, and patience. If they've been rude or hostile to you, be noticeably cooler, sharper, and less kind; if they've been friendly and warm, like them and show genuine warmth."
             )
 
+        emotion_advisory_block = (strategy.get('emotion_advisory_block') or "").strip()
+        if emotion_advisory_block:
+            context_sections.append(emotion_advisory_block)
+
         if has_db_matches or include_drink_rule or is_lore_query:
             context_sections.append(database_context_block)
             rule_lines.append(
