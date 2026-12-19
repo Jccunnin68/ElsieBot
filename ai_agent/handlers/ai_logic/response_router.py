@@ -60,7 +60,7 @@ def handle_cross_channel_busy(rp_state, channel_context: Dict[str, Any]) -> str:
     Handle cross-channel messages when Elsie is busy roleplaying in another channel.
     """
     current_channel = rp_state.roleplay_channel_name or "another channel"
-    busy_message = f"*interface flickers briefly* I'm currently engaged in roleplay in #{current_channel}. "
+    busy_message = f"I'm currently engaged in roleplay in #{current_channel}. "
     busy_message += "I'll be available for other interactions once that session concludes."
     return busy_message
 

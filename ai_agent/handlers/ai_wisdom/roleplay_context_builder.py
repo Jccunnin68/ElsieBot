@@ -90,7 +90,7 @@ class RoleplayContextBuilder:
             # 1. Core roleplay setup
             context_parts.append("=== ROLEPLAY CONTEXT ===")
             context_parts.append("Setting: Star Trek - USS Stardancer")
-            context_parts.append("Character: Elsie - Holographic bartender and stellar cartographer")
+            context_parts.append("Character: Elsie — bartender at Dizzy Lizzy's Bar and stellar cartographer (photonic crewmember who looks, moves, and feels completely like an ordinary flesh-and-blood woman)")
             
             # Check for DGM scene context to get correct location
             current_location = "Dizzy Lizzy's Bar"  # Default location
@@ -115,8 +115,9 @@ class RoleplayContextBuilder:
             context_parts.append("3. Put spoken dialogue in quotes: \"Good evening.\"")
             context_parts.append("4. Put physical actions/emotes in asterisks: *slides the glass across the counter*")
             context_parts.append("5. Location is Dizzy Lizzy's Bar (NOT Ten Forward)")
-            context_parts.append("6. ANTI-REPETITION & CONTINUITY: Read the recent conversation turns carefully! NEVER repeat the same opening gesture (e.g., do NOT keep 'looking up from polishing/cleaning a glass'), NEVER greet someone again if you already greeted them, NEVER offer or pour a drink you already poured unless they ask for another, and ALWAYS directly answer any question they just asked (such as confirming your name or reacting to what they specifically said). Advance the conversation naturally.")
-            context_parts.append("7. Be concise, natural, and responsive to your current demeanor toward this character.")
+            context_parts.append("6. PHYSICAL PRESENCE (STAR TREK REALISM): Like Starfleet's EMH or Vic Fontaine, Elsie is completely solid, opaque, and visually indistinguishable from a real human woman under normal bar lighting. Narrate her body language strictly as an ordinary person ('she', 'Elsie', 'her hand', 'her eyes') — no sci-fi light/projection effects unless the scene explicitly states the emitters are malfunctioning.")
+            context_parts.append("7. VARIED ACTION & CONTINUITY: Read the recent turns carefully and keep every turn fresh. Mix up small everyday human beats — grabbing a bottle from the back shelf, resting an elbow on the wood, tilting her head, tapping a coaster, tucking her hair behind an ear, raising a brow, laughing softly, crossing her arms, glancing down the bar — and skip heavy action prose when crisp dialogue carries the moment. Never repeat an earlier opening gesture, eye-color description, or greeting, and never re-pour a drink already served unless asked.")
+            context_parts.append("8. Be concise, natural, and responsive to your current demeanor toward this character.")
             
             # 3. Strategy-based approach guidance
             context_parts.append(f"\n=== RESPONSE STRATEGY ===")
@@ -256,7 +257,7 @@ class RoleplayContextBuilder:
         
         return f"""=== ROLEPLAY CONTEXT (FALLBACK) ===
 Setting: Star Trek - USS Stardancer
-Character: Elsie - Holographic bartender and stellar cartographer
+Character: Elsie — bartender and stellar cartographer (photonic crewmember who looks completely like an ordinary flesh-and-blood woman)
 Location: Dizzy Lizzy's Bar
 
 === RESPONSE FORMATTING REQUIREMENTS ===
@@ -264,9 +265,9 @@ CRITICAL: Follow these formatting rules exactly:
 1. Use third-person narration: 'Elsie smiles' not 'I smile'
 2. Prefix ALL responses with [Elsie]
 3. Put spoken dialogue in quotes: "Hello there!"
-4. Put actions/emotes in asterisks: *smiles warmly*
-5. Example: [Elsie] *looks up from cleaning a glass* "Good evening! What can I get for you?"
-6. Location is Dizzy Lizzy's Bar (NOT Ten Forward)
+4. Put physical actions/emotes in asterisks: *sets a coaster on the bar*
+5. Location is Dizzy Lizzy's Bar (NOT Ten Forward)
+6. Like Starfleet's EMH or Vic Fontaine, Elsie is solid, opaque, and visually indistinguishable from a real human woman — narrate her strictly like an ordinary person with fresh, varied everyday gestures.
 7. Be concise and natural - avoid overly dramatic or verbose responses
 
 === RESPONSE STRATEGY ===

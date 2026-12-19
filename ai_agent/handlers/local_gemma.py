@@ -71,6 +71,7 @@ class LocalGemma:
         max_tokens: int = None,
         top_p: float = None,
         top_k: int = None,
+        repeat_penalty: float = None,
     ) -> str:
         if not self.configured:
             raise RuntimeError("Local Gemma URL is not configured")
@@ -82,6 +83,8 @@ class LocalGemma:
             options["top_p"] = top_p
         if top_k is not None:
             options["top_k"] = top_k
+        if repeat_penalty is not None:
+            options["repeat_penalty"] = repeat_penalty
 
         payload = {
             "model": self.model,

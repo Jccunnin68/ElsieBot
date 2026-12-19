@@ -6,7 +6,7 @@ import re
 import threading
 from typing import Any, Dict, List, Optional
 
-from config import OLLAMA_EMOTION_MODEL, OLLAMA_EMOTION_URL
+from config import OLLAMA_ATTENTION_MODEL, OLLAMA_ATTENTION_URL
 from handlers.local_gemma import LocalGemma
 
 from .character_memory_store import CharacterMemoryStore, score_to_demeanor_label
@@ -65,9 +65,9 @@ class CharacterMemoryService:
 
     def __init__(self, store: Optional[CharacterMemoryStore] = None):
         self.store = store or CharacterMemoryStore()
-        # Reuse the already-hot gemma-emotion GPU engine (877 MB VRAM) so background
-        # memory/demeanor updates add zero extra VRAM pressure and finish in ~200ms
-        self.evaluator = LocalGemma(OLLAMA_EMOTION_URL, OLLAMA_EMOTION_MODEL, engine_key="emotion")
+        # Reuse the already-hot gemma-attention GPU engine (gemma3:4b) so background
+        # memory/demeanor updates understand nuance/teasing/banter with zero extra VRAM
+        self.evaluator = LocalGemma(OLLAMA_ATTENTION_URL, OLLAMA_ATTENTION_MODEL, engine_key="attention")
         self._executor = ThreadPoolExecutor(max_workers=1, thread_name_prefix="elsie-memory")
         self._lock = threading.Lock()
         self._pending_jobs = 0
@@ -312,44 +312,50 @@ class CharacterMemoryService:
         ] if existing_profile else []
 
         prompt = f"""You are Elsie's internal memory and emotional judgment module.
-Analyze the latest interaction with {speaker_name} ({mode} mode) and decide:
-1. How {speaker_name} treated Elsie and how much Elsie's demeanor toward them should shift.
-2. Any concrete facts, preferences, events, or impressions about {speaker_name} worth remembering long-term.
+Judge ONLY the latest message from {speaker_name} ({mode} mode) on its own merits:
+1. How did {speaker_name} actually treat Elsie in THIS message, and how should Elsie's demeanor toward them shift?
+2. Any concrete new facts, preferences, events, or relationship details about {speaker_name} worth remembering (do NOT repeat facts already in existing memories).
 
-EXISTING STATE FOR {speaker_name}:
-- Current demeanor: {current_label} (score {current_score:+.0f} on -100 to +100 scale)
+CONTEXT FOR {speaker_name}:
+- Prior demeanor score: {current_score:+.0f} (on -100 to +100 scale)
 - Existing summary: {current_summary}
-- Existing memories: {json.dumps(existing_nodes[:6])}
+- Existing memories (do not duplicate): {json.dumps(existing_nodes[:6])}
 
 LATEST EXCHANGE:
 {speaker_name}: {user_message[:600]}
 Elsie: {elsie_response[:450]}
 
-SCORING GUIDE for demeanor_delta (number from -25 to +20):
-- hostile / abusive / insulting / cruel toward Elsie: NEGATIVE (-15 to -25)
-- rude / dismissive / condescending / snapping at Elsie: NEGATIVE (-6 to -14)
-- neutral / routine factual question or casual chat: 0 to +2
-- polite / friendly / engaging / sharing personal details: POSITIVE (+4 to +10)
-- warm / kind / appreciative / affectionate / sincere apology: POSITIVE (+10 to +18)
-(NOTE: Venting about a bad day/shift with general swearing NOT directed AT Elsie is neutral/empathetic, NOT rude!)
+CRITICAL CLASSIFICATION RULES:
+- Playful teasing, jokes, flirting, adult banter, swearing about a bad day/other people, or casual bar talk (like "Never turn down booze" or "*she teased*") is FRIENDLY or NEUTRAL — NEVER mark banter, teasing, or casual remarks as rude or hostile!
+- ONLY use "rude" or "hostile" when {speaker_name} is genuinely insulting, demeaning, verbally abusive, threatening, or contemptuous directly AT Elsie.
+- When in doubt, choose "neutral" (0 to +1).
 
-Keep strings concise (max 1-2 short sentences) and at most 2 memory_nodes.
+SCORING GUIDE for demeanor_delta (number from -20 to +15):
+- "neutral": routine chat, questions, venting about others -> 0 to +2
+- "friendly" / "warm" / "kind" / "flirtatious" / "playful": teasing, joking, thanking, hugging, sharing stories, being nice -> +3 to +12
+- "apologetic": sincere apology -> +4 to +10
+- "dismissive": curt/snappy toward Elsie without insults -> -4 to -8
+- "rude" / "hostile": direct personal insults, cruelty, threats, or contempt aimed AT Elsie -> -10 to -20
+
+Keep strings concise (max 1-2 short sentences) and return 0 to 2 genuinely new memory_nodes about {speaker_name} (never write memory nodes about what Elsie did).
 Return ONLY valid JSON with these exact keys:
 {{
-  "sentiment_tag": "hostile|rude|dismissive|neutral|friendly|warm|kind|apologetic|flirtatious",
-  "demeanor_delta": <number between -25 and 20>,
+  "sentiment_tag": "neutral",
+  "demeanor_delta": 0,
   "reason": "<brief 1-sentence reason for this shift>",
   "demeanor_notes": "<short 1-sentence summary of how Elsie currently feels about {speaker_name}>",
   "updated_summary": "<concise 1-2 sentence rolling summary of who {speaker_name} is and their history with Elsie>",
   "memory_nodes": [
     {{
-      "node_type": "fact|preference|event|relationship|sentiment",
-      "content": "<concise memorable fact/event/impression about {speaker_name}>",
-      "emotional_valence": <-1.0 to 1.0>,
-      "importance": <0.1 to 1.0>
+      "node_type": "fact",
+      "content": "<concise new fact, preference, or impression about {speaker_name}>",
+      "emotional_valence": 0.0,
+      "importance": 0.5
     }}
   ]
-}}"""
+}}
+Allowed sentiment_tag values: neutral, friendly, warm, kind, playful, flirtatious, apologetic, dismissive, rude, hostile.
+Allowed node_type values: fact, preference, event, relationship, sentiment."""
 
         try:
             if self.evaluator.configured:
@@ -406,9 +412,9 @@ Return ONLY valid JSON with these exact keys:
         if tag in ("hostile", "rude", "abusive"):
             delta = min(delta, -10.0) if delta < 0 else -14.0
         elif tag == "dismissive":
-            delta = min(delta, -5.0) if delta < 0 else -7.0
-        elif tag in ("friendly", "warm", "kind", "flirtatious"):
-            delta = max(delta, 4.0) if delta > 0 else 8.0
+            delta = min(delta, -4.0) if delta < 0 else -6.0
+        elif tag in ("friendly", "warm", "kind", "playful", "flirtatious"):
+            delta = max(delta, 3.0) if delta > 0 else 6.0
         elif tag == "apologetic":
             delta = max(delta, 3.0) if delta > 0 else 5.0
         elif tag == "neutral":

@@ -179,15 +179,24 @@ class AIEngine:
             # Determine if this is a roleplay response
             is_roleplay_response = strategy.get('approach', '').startswith('roleplay_')
 
-            # Use lower temperature for archive/web-grounded factual answers; moderate for general chat/roleplay
+            # Use lower temperature for archive/web-grounded factual answers; richer sampling for roleplay variety
             is_grounded_factual = bool(strategy.get('has_db_matches') or strategy.get('has_web_matches'))
-            temperature = 0.35 if (is_grounded_factual and not is_roleplay_response) else 0.55
+            if is_roleplay_response:
+                temperature = 0.72
+                repeat_penalty = 1.12
+            elif is_grounded_factual:
+                temperature = 0.35
+                repeat_penalty = None
+            else:
+                temperature = 0.55
+                repeat_penalty = None
 
             if chat_messages:
                 response_text = self.voice.chat(
                     chat_messages,
                     temperature=temperature,
                     max_tokens=8000,
+                    repeat_penalty=repeat_penalty,
                 )
             else:
                 response_text = self.voice.generate(
@@ -901,9 +910,10 @@ ROLEPLAY FORMATTING REQUIREMENTS:
 - Use third-person narration: 'Elsie smiles' not 'I smile'
 - Prefix ALL responses with [Elsie]
 - Put spoken dialogue in quotes: "Hello there!"
-- Put actions/emotes in asterisks: *smiles warmly*
-- Example: [Elsie] *looks up from cleaning a glass* "Good evening! What can I get for you?"
+- Put physical actions/emotes in asterisks: *sets a coaster down*
 - Location is Dizzy Lizzy's Bar (NOT Ten Forward)
+- STAR TREK PHYSICAL REALISM: Like Starfleet's EMH or Vic Fontaine, Elsie is completely solid, opaque, and visually indistinguishable from a real flesh-and-blood woman in normal bar lighting. Narrate her physically like any ordinary person, with no sci-fi light or projection effects unless an emitter malfunction is explicitly happening in the scene.
+- VARIED EMOTES: Keep physical beats fresh, everyday, and grounded each turn, and let crisp dialogue carry turns when heavy narration isn't needed.
 
 {database_context_block}
 
