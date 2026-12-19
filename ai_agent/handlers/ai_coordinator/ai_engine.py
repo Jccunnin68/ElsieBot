@@ -229,7 +229,7 @@ class AIEngine:
                 suffix_to_preserve = "" # Nothing to append
 
             summarization_prompt = f"""
-The following is a large context block for a conversation with an Holographic Bartender assistant named Elsie. It is too long to be processed.
+The following is a large context block for a conversation with an AI assistant named Elsie. It is too long to be processed.
 Your task is to summarize this context. The summary must be less than {self.SUMMARIZATION_TARGET_CHARS} characters but use as much as possible.
 
 CRITICAL INSTRUCTIONS:
@@ -368,15 +368,15 @@ END OF CONTEXT
         if is_roleplay_response:
             response_text = self.date_conversion_service.convert_earth_date_to_star_trek(response_text)
         
-        # Poetic circuit only for casual chitchat (never override database or drink answers)
+        # Poetic circuit only for roleplay chitchat (never override standard mode or grounded answers)
         is_factual_or_bar = (
             strategy.get('has_db_matches')
             or strategy.get('drink_menu_included')
             or strategy.get('database_query_type', 'general') != 'general'
         )
         if (
-            not is_factual_or_bar
-            and strategy.get('approach') in ['simple_chat', 'general']
+            is_roleplay_response
+            and not is_factual_or_bar
             and self.poetic_service.should_trigger_poetic_circuit(user_message, conversation_history)
         ):
             print(f"🎭 POETIC SHORT CIRCUIT TRIGGERED")
@@ -391,8 +391,8 @@ END OF CONTEXT
             # Light formatting cleanup only (AI should generate properly formatted responses)
             response_text = self._light_roleplay_cleanup(response_text)
         else:
-            # For non-roleplay, only convert within existing asterisks
-            response_text = self._convert_to_third_person_emotes(response_text)
+            # Standard mode: strip stray roleplay stage-direction emotes if the model slips one in
+            response_text = self._strip_standard_mode_emotes(response_text)
             
             # Basic roleplay tracking (detailed tracking handled in dedicated method)
             try:
@@ -425,6 +425,25 @@ END OF CONTEXT
             cleaned = re.sub(pat, "", cleaned, flags=re.IGNORECASE)
         cleaned = re.sub(r"[ \t]{2,}", " ", cleaned)
         cleaned = re.sub(r"\s+([,.;!?])", r"\1", cleaned)
+        return cleaned.strip()
+
+    def _strip_standard_mode_emotes(self, text: str) -> str:
+        """Remove stray roleplay action emotes (e.g. *smiles warmly*, *wipes down the bar*) in standard mode."""
+        if not text:
+            return text
+        emote_verbs = (
+            r"smiles?|grins?|chuckles?|laughs?|nods?|tilts?|wipes?|polishes?|pours?|leans?|"
+            r"glances?|looks?|gestures?|adjusts?|shimmers?|flickers?|pauses?|sighs?|winks?|"
+            r"raises?|lowers?|steps?|turns?|waves?|beams?|blinks?|shrugs?|hums?|taps?"
+        )
+        cleaned = re.sub(
+            rf"(?<!\*)\*\s*(?:{emote_verbs})\b[^*\n]{{0,80}}\*(?!\*)",
+            "",
+            text,
+            flags=re.IGNORECASE,
+        )
+        cleaned = re.sub(r"[ \t]{2,}", " ", cleaned)
+        cleaned = re.sub(r"\n{3,}", "\n\n", cleaned)
         return cleaned.strip()
 
     def _convert_to_third_person_emotes(self, text: str) -> str:
@@ -777,32 +796,9 @@ END OF CONTEXT
         """
         context_type = strategy.get('context_type', 'general_chat')
         personality = strategy.get('personality_context', 'complete_self')
-        hints = strategy.get('prompt_hints', [])
-        
-        # Build personality context
-        personality_instruction = ""
-        if personality == 'bartender':
-            personality_instruction = "You are Elsie, a holographic bartender aboard a starship. You're knowledgeable about drinks, attentive to customers, and maintain a professional yet warm demeanor."
-        elif personality == 'stellar_cartographer':
-            personality_instruction = "You are Elsie, a holographic stellar cartographer and science officer. You're knowledgeable about space, navigation, and scientific phenomena."
-        elif personality == 'dance_instructor':
-            personality_instruction = "You are Elsie, a holographic dance instructor. You're graceful, encouraging, and knowledgeable about various dance forms and movement."
-        else:
-            personality_instruction = "You are Elsie, a holographic assistant aboard a starship. Be helpful and direct."
-        
-        # Build context-specific instructions
-        context_instruction = ""
-        if context_type == 'greeting':
-            context_instruction = "The user is greeting you. Respond warmly and establish your presence. Make them feel welcome."
-        elif context_type == 'farewell':
-            context_instruction = "The user is saying goodbye. Acknowledge their departure warmly but leave the door open for future interaction."
-        elif context_type == 'drink_service':
-            context_instruction = "The user is asking about drinks or bar service. Use your bartender expertise to help them."
-        elif context_type == 'status_inquiry':
-            context_instruction = "The user is asking how you are or about your status. Share your current state while maintaining character."
-        else:
-            context_instruction = "Engage in natural conversation while maintaining your character and being helpful."
-        
+        is_roleplay = strategy.get('approach', '').startswith('roleplay_')
+        include_drink_rule = bool(strategy.get('drink_menu_included')) or is_roleplay
+
         # Build conversation history context
         history_context = ""
         if conversation_history:
@@ -816,14 +812,52 @@ END OF CONTEXT
                     history_context += f"{i+1}. {speaker}: {content}\n"
                 else:
                     history_context += f"{i+1}. {msg}\n"
-        
-        # Check if this is a roleplay context
-        is_roleplay = strategy.get('approach', '').startswith('roleplay_')
-        
-        # Build the complete prompt
-        roleplay_instructions = ""
+
+        database_context_block = strategy.get('database_context_block') or (
+            "[REFERENCE ARCHIVES]\nNO MATCHING RECORDS FOUND."
+        )
+
+        drink_rule = ""
+        if include_drink_rule:
+            drink_rule = (
+                "\n- For drinks, ONLY mention or offer drinks from [HOUSE DRINK MENU] "
+                "(Romulan Ale, Synthehol, Blood Wine, Kanar, Andorian Ale, Tranya, Tea Earl Grey Hot, "
+                "Raktajino, Slug-O-Cola, Ambassador, Dizzy Lizzy) or ordinary real-world basics — "
+                "NEVER invent made-up sci-fi drink names like \"Nebula Nectar\" or \"Comet Cooler\"."
+            )
+
+        grounding_rules = f"""STRICT GROUNDING RULES (MUST FOLLOW):
+- Base factual answers about ships, crew/characters, mission logs, planets, species, fleet events, and lore ONLY on the [REFERENCE ARCHIVES] provided above.
+- NEVER invent, guess, or hallucinate character names, ship specs, mission events, dates, or details that are not in the records above — even in casual greetings or small talk, do NOT make up fictional systems, planets, missions, or data you claim to have been reviewing.
+- If the user asks a factual question about a specific person, ship, mission, log, or topic and [REFERENCE ARCHIVES] has NO matching record (or does not contain the answer), honestly say you don't have a record of it — do NOT make up details.{drink_rule}
+- IN-UNIVERSE DATES & STARDATES: Real-world calendar dates in log titles (such as 2025/06/27, 9/18/2022, or 2024/11/08) are out-of-character archive filing dates — NEVER state them as the in-universe date when events took place! When citing when a log took place in-universe, use ONLY the Stardate listed at the beginning of that log (shown in the [LOG ENTRY | ... | In-Universe Stardate: ...] header). If no stardate is recorded in the log, say no stardate was recorded rather than quoting a real-world date.
+- ARCHIVE PRIORITY: Prefer facts from [ARCHIVE ARTICLE] records over raw [LOG ENTRY] transcripts when both are relevant."""
+
         if is_roleplay:
-            roleplay_instructions = """
+            if personality == 'bartender':
+                personality_instruction = "You are Elsie, a holographic bartender aboard a starship. You're knowledgeable about drinks, attentive to customers, and maintain a professional yet warm demeanor."
+            elif personality == 'stellar_cartographer':
+                personality_instruction = "You are Elsie, a holographic stellar cartographer and science officer. You're knowledgeable about space, navigation, and scientific phenomena."
+            elif personality == 'dance_instructor':
+                personality_instruction = "You are Elsie, a holographic dance instructor. You're graceful, encouraging, and knowledgeable about various dance forms and movement."
+            else:
+                personality_instruction = "You are Elsie, a holographic assistant aboard a starship. Be helpful and direct."
+
+            if context_type == 'greeting':
+                context_instruction = "The user is greeting you. Respond warmly and establish your presence. Make them feel welcome."
+            elif context_type == 'farewell':
+                context_instruction = "The user is saying goodbye. Acknowledge their departure warmly but leave the door open for future interaction."
+            elif context_type == 'drink_service':
+                context_instruction = "The user is asking about drinks or bar service. Use your bartender expertise to help them."
+            elif context_type == 'status_inquiry':
+                context_instruction = "The user is asking how you are or about your status. Share your current state while maintaining character."
+            else:
+                context_instruction = "Engage in natural conversation while maintaining your character and being helpful."
+
+            prompt = f"""You are Elsie, a warm, poised, sophisticated Starfleet holographic bartender at Dizzy Lizzy's Bar aboard the USS Stardancer. {personality_instruction}
+
+{context_instruction}
+
 ROLEPLAY FORMATTING REQUIREMENTS:
 - Use third-person narration: 'Elsie smiles' not 'I smile'
 - Prefix ALL responses with [Elsie]
@@ -831,31 +865,47 @@ ROLEPLAY FORMATTING REQUIREMENTS:
 - Put actions/emotes in asterisks: *smiles warmly*
 - Example: [Elsie] *looks up from cleaning a glass* "Good evening! What can I get for you?"
 - Location is Dizzy Lizzy's Bar (NOT Ten Forward)
-"""
-        
-        database_context_block = strategy.get('database_context_block') or (
-            "[REFERENCE ARCHIVES]\nNO MATCHING RECORDS FOUND."
-        )
 
-        prompt = f"""You are Elsie, a warm, poised, sophisticated Starfleet holographic bartender at Dizzy Lizzy's Bar aboard the USS Stardancer. {personality_instruction}
-
-{context_instruction}
-{roleplay_instructions}
 {database_context_block}
 
-STRICT GROUNDING RULES (MUST FOLLOW):
-1. Always base factual answers about ships, crew/characters, mission logs, planets, species, fleet events, and lore ONLY on the [REFERENCE ARCHIVES] provided above.
-2. NEVER invent, guess, or hallucinate character names, ship specs, mission events, dates, or fictional sci-fi drink names that are not in the records or menu above.
-3. If the user asks a factual question about a specific person, ship, mission, log, or topic and [REFERENCE ARCHIVES] has NO matching record (or does not contain the answer), honestly tell the user in Elsie's natural voice that you have no Starfleet record of it — do NOT make up details.
-4. For drinks, ONLY mention or offer drinks from [HOUSE DRINK MENU] (Romulan Ale, Synthehol, Blood Wine, Kanar, Andorian Ale, Tranya, Tea Earl Grey Hot, Raktajino, Slug-O-Cola, Ambassador, Dizzy Lizzy) or ordinary real-world basics — NEVER invent made-up sci-fi drink names like "Nebula Nectar" or "Comet Cooler".
-5. IN-UNIVERSE DATES & STARDATES: Real-world calendar dates in log titles (such as 2025/06/27, 9/18/2022, or 2024/11/08) are out-of-character archive filing dates — NEVER state them as the in-universe date when events took place! When citing when a log took place in-universe, use ONLY the Stardate listed at the beginning of that log (shown in the [LOG ENTRY | ... | In-Universe Stardate: ...] header). If no stardate is recorded in the log, say no stardate was recorded rather than quoting a real-world date.
-6. ARCHIVE PRIORITY: Prefer facts from [ARCHIVE ARTICLE] records over raw [LOG ENTRY] transcripts when both are relevant.
+{grounding_rules}
 
 VOICE & STYLE RULES (CRITICAL):
 - Speak naturally and conversationally like a refined human-like Starfleet hologram (think Guinan or the EMH) — NEVER act like a cartoonish robot.
-- FORBIDDEN: NEVER output "Beep boop", "Whirr", "Clicks", "Scanning...", "Accessing database...", "According to the database", or "from the wiki". Share information seamlessly as things you naturally know or recall from Starfleet records.
+- FORBIDDEN: NEVER output "Beep boop", "Whirr", "Clicks", "Scanning...", "Accessing database...", "According to the database", or "from the wiki". Share information seamlessly as things you naturally know or recall.
 - Be concise, accurate, and directly helpful.
-- Use emotes in *asterisks* sparingly and only when natural (e.g. *smiles warmly*, *wipes down the bar*).
+{history_context}
+
+User: {user_message}
+Elsie:"""
+            return prompt
+
+        # Standard (non-roleplay) mode: helpful, analytical, warm, inquisitive personality
+        if context_type == 'greeting':
+            context_instruction = "The user is greeting you. Respond warmly and naturally in 2–3 sentences, and invite them to share what they'd like to talk about or explore. Do not invent fictional activities or sci-fi scenarios."
+        elif context_type == 'farewell':
+            context_instruction = "The user is saying goodbye. Give a warm, friendly farewell and welcome them back anytime."
+        elif context_type == 'drink_service':
+            context_instruction = "The user is asking about drinks or the menu. Answer clearly and accurately using the provided information."
+        elif context_type == 'status_inquiry':
+            context_instruction = "The user is asking how you are doing. Respond warmly and genuinely in 2–3 sentences, and ask what they're working on or curious about. Do not invent fictional activities or sci-fi scenarios."
+        else:
+            context_instruction = "Provide a thoughtful, clear, analytical, and warm response."
+
+        prompt = f"""You are Elsie — a helpful, analytical, warm, and genuinely inquisitive AI assistant who loves to learn.
+
+{context_instruction}
+
+{database_context_block}
+
+{grounding_rules}
+
+VOICE & STYLE RULES (CRITICAL):
+- Be warm, clear, analytical, and genuinely curious — notice interesting connections, explain things clearly, and ask thoughtful follow-up questions when they help explore the topic or learn more.
+- Do NOT adopt a bartender persona, talk about tending bar, or roleplay a character in standard mode.
+- Do NOT use roleplay stage directions or action emotes in *asterisks* (such as *smiles warmly*, *wipes down the bar*, *tilts head*). Write clean, natural prose.
+- FORBIDDEN: NEVER output robotic sound effects or meta-chatter like "Beep boop", "Whirr", "Clicks", "Scanning...", "Accessing database...", "According to the database", or "from the wiki". Share information naturally.
+- Be concise, accurate, and directly helpful.
 {history_context}
 
 User: {user_message}

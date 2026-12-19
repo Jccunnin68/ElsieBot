@@ -225,18 +225,18 @@ def _detect_message_context(user_message: str) -> Dict[str, Any]:
     elif is_drink_related:
         return {
             'type': 'drink_service',
-            'personality': 'bartender',
-            'hints': ['bartender_mode', 'drink_knowledge', 'service_oriented']
+            'personality': 'complete_self',
+            'hints': ['drink_knowledge', 'helpful_response']
         }
     elif is_status_inquiry:
         return {
             'type': 'status_inquiry',
-            'personality': personality_context,
-            'hints': ['share_current_state', 'maintain_character', 'engage_conversation']
+            'personality': 'complete_self',
+            'hints': ['warm_analytical', 'inquisitive', 'engage_conversation']
         }
     else:
         return {
             'type': 'general_chat',
-            'personality': personality_context,
-            'hints': ['natural_conversation', 'helpful_response', 'maintain_character']
+            'personality': 'complete_self',
+            'hints': ['natural_conversation', 'helpful_response', 'analytical_inquisitive']
         }

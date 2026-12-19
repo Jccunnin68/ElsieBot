@@ -351,14 +351,18 @@ def lookup_database_context(
                             phrase=query_used,
                             limit=MAX_RECORDS,
                         )
-                    else:
-                        query_used = "Elsie USS Stardancer"
-                        records = _dedupe_records(
-                            _indexed_search(db, "Elsie", limit=1, log_filter="wiki_only")
-                            + _indexed_search(db, "USS Stardancer", limit=1, log_filter="wiki_only"),
-                            2,
-                        )
+                    elif re.search(
+                        r"\b(?:who\s+are\s+you|what\s+are\s+you|about\s+yourself|who\s+is\s+elsie|about\s+elsie)\b",
+                        user_message or "",
+                        re.IGNORECASE,
+                    ):
+                        query_used = "Elsie"
+                        records = _indexed_search(db, "Elsie", limit=1, log_filter="wiki_only")
                         source_kind = "wiki" if records else "none"
+                    else:
+                        query_used = ""
+                        records = []
+                        source_kind = "none"
 
             records = _dedupe_records(records, MAX_RECORDS)
             summary_items = []
