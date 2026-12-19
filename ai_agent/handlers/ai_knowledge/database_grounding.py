@@ -10,6 +10,7 @@ from handlers.ai_knowledge.log_metadata import (
     extract_log_stardate,
     format_record_header,
     is_log_record,
+    strip_ooc_log_header,
 )
 from handlers.ai_logic.structured_query_detector import StructuredQueryDetector
 from handlers.thinking_monitor import thinking_monitor
@@ -19,7 +20,7 @@ MAX_SNIPPET_CHARS = 1000
 MAX_TOTAL_CONTEXT_CHARS = 4200
 
 STOP_WORDS = {
-    "a", "about", "after", "all", "am", "an", "and", "any", "are", "as", "at",
+    "a", "about", "abou", "after", "all", "am", "an", "and", "any", "are", "as", "at",
     "be", "been", "being", "but", "by", "can", "could", "did", "do", "does",
     "doing", "done", "elsie", "evening", "for", "from", "get", "give", "good",
     "got", "had", "has", "have", "hello", "help", "her", "here", "hey", "hi",
@@ -74,8 +75,9 @@ def _is_drink_related(text: str) -> bool:
     return bool(tokens & DRINK_KEYWORDS)
 
 
-def _clean_snippet(raw_content: str, limit: int = MAX_SNIPPET_CHARS) -> str:
-    text = re.sub(r"\s+", " ", (raw_content or "").replace("\\n", "\n")).strip()
+def _clean_snippet(raw_content: str, is_log: bool = False, limit: int = MAX_SNIPPET_CHARS) -> str:
+    content = strip_ooc_log_header(raw_content) if is_log else (raw_content or "").replace("\\n", "\n")
+    text = re.sub(r"\s+", " ", content).strip()
     if len(text) <= limit:
         return text
     cutoff = text.rfind(" ", 0, limit)
@@ -96,6 +98,42 @@ def _dedupe_records(records: List[Dict[str, Any]], max_count: int = MAX_RECORDS)
     return unique
 
 
+def _title_only_search(
+    db,
+    phrase: str,
+    categories: Optional[List[str]] = None,
+    limit: int = MAX_RECORDS,
+    log_filter: str = "wiki_only",
+) -> List[Dict[str, Any]]:
+    """Fast exact/substring title lookup on wiki_pages."""
+    cleaned = (phrase or "").strip()
+    if not cleaned:
+        return []
+
+    log_clause = ""
+    if log_filter == "wiki_only":
+        log_clause = f" AND NOT {SQL_IS_LOG_PREDICATE}"
+    elif log_filter == "logs_only":
+        log_clause = f" AND {SQL_IS_LOG_PREDICATE}"
+
+    with db.get_connection() as conn:
+        with conn.cursor(cursor_factory=RealDictCursor) as cur:
+            sql = f"""
+                SELECT id, title, raw_content, url, categories
+                FROM wiki_pages
+                WHERE title ILIKE %s
+                {log_clause}
+            """
+            params: List[Any] = [f"%{cleaned}%"]
+            if categories:
+                sql += " AND categories IS NOT NULL AND categories && %s"
+                params.append(categories)
+            sql += " ORDER BY CASE WHEN LOWER(title) = LOWER(%s) THEN 0 ELSE 1 END, length(title) ASC LIMIT %s"
+            params.extend([cleaned, limit])
+            cur.execute(sql, params)
+            return [dict(row) for row in cur.fetchall()]
+
+
 def _indexed_search(
     db,
     phrase: str,
@@ -106,11 +144,6 @@ def _indexed_search(
     """
     Fast indexed search using wiki_pages title ILIKE + the GIN index expression
     `to_tsvector('english', title || ' ' || raw_content)` with strict AND matching.
-
-    log_filter:
-      - "wiki_only": non-log wiki pages only
-      - "logs_only": session/mission logs only
-      - "any": both wiki pages and logs
     """
     cleaned = (phrase or "").strip()
     if not cleaned:
@@ -122,27 +155,11 @@ def _indexed_search(
     elif log_filter == "logs_only":
         log_clause = f" AND {SQL_IS_LOG_PREDICATE}"
 
-    results: List[Dict[str, Any]] = []
-    with db.get_connection() as conn:
-        with conn.cursor(cursor_factory=RealDictCursor) as cur:
-            # 1. Exact/substring title match first (very fast & highest precision)
-            title_sql = f"""
-                SELECT id, title, raw_content, url, categories
-                FROM wiki_pages
-                WHERE title ILIKE %s
-                {log_clause}
-            """
-            title_params: List[Any] = [f"%{cleaned}%"]
-            if categories:
-                title_sql += " AND categories IS NOT NULL AND categories && %s"
-                title_params.append(categories)
-            title_sql += " ORDER BY CASE WHEN LOWER(title) = LOWER(%s) THEN 0 ELSE 1 END, length(title) ASC LIMIT %s"
-            title_params.extend([cleaned, limit])
-            cur.execute(title_sql, title_params)
-            results.extend(dict(row) for row in cur.fetchall())
+    results = _title_only_search(db, cleaned, categories=categories, limit=limit, log_filter=log_filter)
 
-            # 2. GIN-indexed full-text AND search matching idx_wiki_pages_content_search
-            if len(results) < limit:
+    if len(results) < limit:
+        with db.get_connection() as conn:
+            with conn.cursor(cursor_factory=RealDictCursor) as cur:
                 fts_sql = f"""
                     SELECT id, title, raw_content, url, categories,
                            ts_rank(
@@ -174,10 +191,11 @@ def _wiki_first_search(
     limit: int = MAX_RECORDS,
 ) -> tuple[List[Dict[str, Any]], str]:
     """
-    Always check non-log wiki pages first; only search session/mission logs
-    if no matching wiki page exists.
+    Always check non-log wiki pages first (including individual distinctive keywords
+    against wiki page titles so a typo in a filler word never skips a real wiki page);
+    only search session/mission logs if no matching wiki page exists.
     """
-    # Step 1: Non-log wiki pages (with category filter if provided, then all wiki pages)
+    # Step 1a: Exact phrase & full-text AND against non-log wiki pages
     wiki_hits = _indexed_search(db, phrase, categories=categories, limit=limit, log_filter="wiki_only")
     if not wiki_hits and fallback_phrase and fallback_phrase.lower() != phrase.strip().lower():
         wiki_hits = _indexed_search(db, fallback_phrase, categories=categories, limit=limit, log_filter="wiki_only")
@@ -185,6 +203,20 @@ def _wiki_first_search(
         wiki_hits = _indexed_search(db, fallback_phrase or phrase, categories=None, limit=limit, log_filter="wiki_only")
     if wiki_hits:
         return wiki_hits, "wiki"
+
+    # Step 1b: Typo-resilient wiki-title lookup on distinctive tokens (length >= 4, longest first)
+    tokens = _distinctive_keywords(_extract_keywords(fallback_phrase or phrase))
+    if len(tokens) > 1:
+        title_candidates: List[Dict[str, Any]] = []
+        for token in sorted((t for t in tokens if len(t) >= 4), key=len, reverse=True):
+            hits = _title_only_search(db, token, categories=categories, limit=limit, log_filter="wiki_only")
+            if not hits and categories:
+                hits = _title_only_search(db, token, categories=None, limit=limit, log_filter="wiki_only")
+            title_candidates.extend(hits)
+            if len(title_candidates) >= limit:
+                break
+        if title_candidates:
+            return _dedupe_records(title_candidates, limit), "wiki"
 
     # Step 2: Only if no wiki page exists, fall back into the logs
     log_hits = _indexed_search(db, fallback_phrase or phrase, categories=None, limit=limit, log_filter="logs_only")
@@ -227,7 +259,11 @@ def _format_records_block(
             remaining = MAX_TOTAL_CONTEXT_CHARS - total_chars
             if remaining < 200:
                 break
-            snippet = _clean_snippet(rec.get("raw_content") or "", min(MAX_SNIPPET_CHARS, remaining))
+            snippet = _clean_snippet(
+                rec.get("raw_content") or "",
+                is_log=is_log_record(rec),
+                limit=min(MAX_SNIPPET_CHARS, remaining),
+            )
             entry = f"{idx}. {header}\n   {snippet}"
             lines.append(entry)
             total_chars += len(entry)

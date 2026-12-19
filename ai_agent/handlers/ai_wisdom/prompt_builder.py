@@ -9,7 +9,13 @@ orchestration, creating a cleaner, more modular architecture.
 
 from typing import List, Dict, Any
 
-from handlers.ai_knowledge.log_metadata import extract_log_stardate, format_record_header, is_log_record
+from handlers.ai_knowledge.log_metadata import (
+    extract_log_stardate,
+    format_record_header,
+    is_log_record,
+    strip_ooc_date_from_title,
+    strip_ooc_log_header,
+)
 
 
 class PromptLibrary:
@@ -50,14 +56,15 @@ DATABASE SEARCH RESULTS ({len(results)} entries found):
         if not results:
             return f"I searched the mission logs but found no entries matching your query for '{subject}'."
 
-        # Format each log with its extracted in-universe stardate and clearly mark title dates as OOC archive titles
+        # Format each log with its extracted in-universe stardate and strip OOC title dates from header/body
         log_blocks = []
         for res in results:
             raw = res.get('raw_content', '')
             if not raw:
                 continue
             header = format_record_header(res)
-            log_blocks.append(f"{header}\n{raw}")
+            clean_body = strip_ooc_log_header(raw) if is_log_record(res) else raw
+            log_blocks.append(f"{header}\n{clean_body}")
         result_content = "\n\n---\n\n".join(log_blocks)
 
         # Determine the context based on temporal type and subject
@@ -281,8 +288,10 @@ Example response format:
                 content = result.get('raw_content', 'No content available.')
                 stardate = extract_log_stardate(content)
                 stardate_str = f"Stardate {stardate}" if stardate else "Stardate not recorded"
+                clean_title = strip_ooc_date_from_title(title)
+                clean_body = strip_ooc_log_header(content)
                 source_entries.append(
-                    f"**In-Universe Date: {stardate_str} | Real-World Archive Title (OOC date, NOT in-universe): {title}**\n{content}"
+                    f"**{clean_title} | In-Universe Date: {stardate_str}**\n{clean_body}"
                 )
             
             # Create a section for this source

@@ -16,6 +16,10 @@ _LOG_TITLE_RE = re.compile(
     r"(?:\blog\b|\d{4}/\d{1,2}/\d{1,2}|\d{1,2}/\d{1,2}/\d{4})",
     re.IGNORECASE,
 )
+_OOC_DATE_IN_TITLE_RE = re.compile(
+    r"\b(?:\d{4}[/\-]\d{1,2}[/\-]\d{1,2}/?|\d{1,2}[/\-]\d{1,2}[/\-]\d{4})\b"
+)
+_LEADING_BOLD_TITLE_RE = re.compile(r"^\s*\*\*[^*\n]{3,120}\*\*\s*")
 _URL_RE = re.compile(r"https?://\S+", re.IGNORECASE)
 _EXPLICIT_STARDATE_RE = re.compile(
     r"\bstardate\b[\s:,\-#]*([0-9]{4,7}(?:\.[0-9]+)?)",
@@ -38,6 +42,19 @@ def is_log_record(record: Dict[str, Any]) -> bool:
     return bool(_LOG_TITLE_RE.search(title))
 
 
+def strip_ooc_date_from_title(title: str) -> str:
+    """Remove real-world OOC filing dates from a log title so the LLM never mistakes them for in-universe dates."""
+    cleaned = _OOC_DATE_IN_TITLE_RE.sub("", title or "")
+    cleaned = re.sub(r"\s{2,}", " ", cleaned).strip(" -|:/")
+    return cleaned or (title or "Mission Log")
+
+
+def strip_ooc_log_header(raw_content: str) -> str:
+    """Strip the leading bold wiki title (which repeats the OOC date) from log body text."""
+    text = (raw_content or "").replace("\\n", "\n")
+    return _LEADING_BOLD_TITLE_RE.sub("", text, count=1).lstrip()
+
+
 def extract_log_stardate(raw_content: str) -> Optional[str]:
     """
     Extract the in-universe stardate from the beginning of a log entry.
@@ -46,21 +63,17 @@ def extract_log_stardate(raw_content: str) -> Optional[str]:
     if not raw_content:
         return None
 
-    # Normalize escaped newlines and inspect only the opening section of the log
     head = raw_content[:2000].replace("\\n", "\n")
     head_no_urls = _URL_RE.sub("", head)
 
-    # 1. Explicit "Stardate 99360.53" or "Stardate: 2455171.13"
     m = _EXPLICIT_STARDATE_RE.search(head_no_urls)
     if m:
         return m.group(1)
 
-    # 2. Opening narrator/setting line containing a bare stardate (e.g. "Narrator: 2455171.135047")
     m = _OPENING_NUMBER_STARDATE_RE.search(head_no_urls)
     if m:
         return m.group(1)
 
-    # 3. Bare 5-7 digit decimal stardate in the very first few lines of the log
     opening_lines = "\n".join(head_no_urls.splitlines()[:8])
     m = _STANDALONE_STARDATE_RE.search(opening_lines)
     if m:
@@ -70,7 +83,7 @@ def extract_log_stardate(raw_content: str) -> Optional[str]:
 
 
 def format_record_header(record: Dict[str, Any]) -> str:
-    """Format a clear header distinguishing wiki articles from logs and separating OOC dates from stardates."""
+    """Format a clear header distinguishing wiki articles from logs and using stardates (not OOC title dates)."""
     title = record.get("title") or "Untitled"
     cats = record.get("categories") or []
     cat_str = f" ({', '.join(cats[:4])})" if cats else ""
@@ -80,9 +93,7 @@ def format_record_header(record: Dict[str, Any]) -> str:
     if is_log_record(record):
         stardate = extract_log_stardate(record.get("raw_content") or "")
         stardate_label = stardate if stardate else "Not recorded at start of log"
-        return (
-            f"[LOG ENTRY | In-Universe Stardate: {stardate_label} | "
-            f"Real-World Archive Title (OOC date, NOT in-universe): {title}{cat_str}]{url_str}"
-        )
+        clean_title = strip_ooc_date_from_title(title)
+        return f"[LOG ENTRY | {clean_title}{cat_str} | In-Universe Stardate: {stardate_label}]"
 
     return f"[WIKI PAGE] {title}{cat_str}{url_str}"
