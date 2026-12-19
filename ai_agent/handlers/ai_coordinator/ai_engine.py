@@ -15,8 +15,6 @@ from ..local_gemma import LocalGemma
 from ..ai_logic.response_decision import ResponseDecision
 
 if TYPE_CHECKING:
-    
-    from ..ai_emotion.poetic_service import PoeticResponseService
     from ..ai_logic.context_analysis_service import ContextAnalysisService
     from ..utilities.content_filter_service import ContentFilterService
     from ..utilities.date_conversion_service import DateConversionService
@@ -36,46 +34,24 @@ class AIEngine:
     CHUNK_OVERLAP_CHARS = 2000  # Overlap between chunks to maintain context
     
     def __init__(self, 
-                 poetic_service: Optional['PoeticResponseService'] = None,
                  context_analysis_service: Optional['ContextAnalysisService'] = None,
                  content_filter_service: Optional['ContentFilterService'] = None,
                  date_conversion_service: Optional['DateConversionService'] = None,
                  text_utility_service: Optional['TextUtilityService'] = None):
         """
         Initialize the AI Engine with instance state and service dependencies.
-        
-        Args:
-            poetic_service: Service for poetic responses (for context information)
-            context_analysis_service: Service for context analysis
-            content_filter_service: Service for content filtering
-            date_conversion_service: Service for date conversion
-            text_utility_service: Service for text utilities
         """
         self.response_cache = {}  # Instance-level cache instead of global
         self.voice = LocalGemma(OLLAMA_VOICE_URL, OLLAMA_VOICE_MODEL)
         self.summarizer = LocalGemma(OLLAMA_WISDOM_URL, OLLAMA_WISDOM_MODEL)
         
         # Store service dependencies
-        self._poetic_service = poetic_service
         self._context_analysis_service = context_analysis_service
         self._content_filter_service = content_filter_service
         self._date_conversion_service = date_conversion_service
         self._text_utility_service = text_utility_service
         
         print("✓ AIEngine initialized with instance-level caching and service injection")
-    
-    @property
-    def poetic_service(self) -> 'PoeticResponseService':
-        """Lazy-load poetic service."""
-        if self._poetic_service is None:
-            try:
-                from ..service_container import get_poetic_service
-                self._poetic_service = get_poetic_service()
-            except ImportError:
-                # Fallback for testing
-                from ..ai_emotion.poetic_service import PoeticResponseService
-                self._poetic_service = PoeticResponseService()
-        return self._poetic_service
     
     @property
     def context_analysis_service(self) -> 'ContextAnalysisService':
@@ -387,20 +363,6 @@ END OF CONTEXT
         # Apply Star Trek date conversion ONLY for roleplay queries
         if is_roleplay_response:
             response_text = self.date_conversion_service.convert_earth_date_to_star_trek(response_text)
-        
-        # Poetic circuit only for roleplay chitchat (never override standard mode or grounded answers)
-        is_factual_or_bar = (
-            strategy.get('has_db_matches')
-            or strategy.get('drink_menu_included')
-            or strategy.get('database_query_type', 'general') != 'general'
-        )
-        if (
-            is_roleplay_response
-            and not is_factual_or_bar
-            and self.poetic_service.should_trigger_poetic_circuit(user_message, conversation_history)
-        ):
-            print(f"🎭 POETIC SHORT CIRCUIT TRIGGERED")
-            response_text = self.poetic_service.get_poetic_response(user_message, response_text)
             
         # Clean Discord formatting and any robotic sound-effect clichés for all responses
         response_text = self.content_filter_service.clean_discord_formatting(response_text)

@@ -23,7 +23,6 @@ if TYPE_CHECKING:
     from .ai_coordinator.ai_engine import AIEngine
     from .ai_emotion.greeting_service import GreetingService
     from .ai_emotion.drink_service import DrinkService
-    from .ai_emotion.poetic_service import PoeticResponseService
     from .ai_logic.context_analysis_service import ContextAnalysisService
     from .utilities.date_conversion_service import DateConversionService
     from .utilities.content_filter_service import ContentFilterService
@@ -140,7 +139,6 @@ def register_default_services() -> None:
     # Import new emotional response services
     from .ai_emotion.greeting_service import GreetingService
     from .ai_emotion.drink_service import DrinkService
-    from .ai_emotion.poetic_service import PoeticResponseService
     
     # Import new logic and utility services
     from .ai_logic.context_analysis_service import ContextAnalysisService
@@ -170,7 +168,6 @@ def register_default_services() -> None:
     # Register emotional response services
     container.register_singleton('greeting_service', GreetingService)
     container.register_singleton('drink_service', DrinkService)
-    container.register_singleton('poetic_service', PoeticResponseService)
     
     # Register logic and utility services
     container.register_singleton('context_analysis_service', ContextAnalysisService)
@@ -226,10 +223,6 @@ def get_greeting_service() -> 'GreetingService':
 def get_drink_service() -> 'DrinkService':
     """Get the drink service."""
     return get_container().get('drink_service')
-
-def get_poetic_service() -> 'PoeticResponseService':
-    """Get the poetic response service."""
-    return get_container().get('poetic_service')
 
 # Convenience functions for new logic and utility services
 def get_context_analysis_service() -> 'ContextAnalysisService':

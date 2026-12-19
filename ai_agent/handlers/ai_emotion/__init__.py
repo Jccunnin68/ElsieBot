@@ -8,7 +8,7 @@ the LLM with appropriate emotional context.
 
 Architecture:
 - emotion_engine.py: A dedicated LLM-powered engine for emotional analysis
-- Service classes: GreetingService, DrinkService, PoeticResponseService (for context)
+- Service classes: GreetingService, DrinkService (for context)
 
 All services are available through the service container for dependency injection.
 Note: These services now provide contextual information rather than generating responses.
@@ -17,7 +17,6 @@ Note: These services now provide contextual information rather than generating r
 # Import service classes for direct access if needed
 from .greeting_service import GreetingService
 from .drink_service import DrinkService
-from .poetic_service import PoeticResponseService
 
 # Import legacy functions for backward compatibility (marked for deprecation)
 from .personality_contexts import detect_mock_personality_context
@@ -25,8 +24,7 @@ from .personality_contexts import detect_mock_personality_context
 __all__ = [
     # Service Classes (Provide contextual information)
     'GreetingService',
-    'DrinkService', 
-    'PoeticResponseService',
+    'DrinkService',
     
     # Legacy Functions (Deprecated - use service container instead)
     'detect_mock_personality_context',
