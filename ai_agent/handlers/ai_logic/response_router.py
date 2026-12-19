@@ -140,19 +140,28 @@ def handle_standard_message(user_message: str, conversation_history: Optional[li
     """
     # Import services from service container
     from ..service_container import get_ai_engine
+    from ..ai_knowledge.database_grounding import lookup_database_context
     history = conversation_history or []
     
     try:
+        # Always check elsiebrain_db before generating an answer
+        grounding = lookup_database_context(user_message, history)
+
         # Detect contextual information to pass to LLM
         context_info = _detect_message_context(user_message)
         
-        # Build strategy with contextual information
+        # Build strategy with database grounding and contextual information
         strategy = {
             'approach': 'simple_chat',
             'context_type': context_info['type'],
             'personality_context': context_info['personality'],
             'prompt_hints': context_info['hints'],
-            'needs_ai_generation': True
+            'needs_ai_generation': True,
+            'database_context_block': grounding['prompt_block'],
+            'database_query_type': grounding['query_type'],
+            'database_query_used': grounding['query_used'],
+            'has_db_matches': grounding['has_matches'],
+            'drink_menu_included': grounding['drink_menu_included'],
         }
         
         # Always use AI engine - no mocking responses

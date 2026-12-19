@@ -145,7 +145,7 @@ class ThinkingMonitor:
                 rec["steps"].append(step)
 
         try:
-            yield
+            yield step
             step_status = "ok"
         except Exception as exc:
             step_status = "error"

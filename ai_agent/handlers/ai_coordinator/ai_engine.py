@@ -174,9 +174,15 @@ class AIEngine:
                 print("   ✅ CACHE HIT - Returning cached response.")
                 return self.response_cache[cache_key]
             
+            # Determine if this is a roleplay response
+            is_roleplay_response = strategy.get('approach', '').startswith('roleplay_')
+
+            # Use lower temperature for database-grounded answers to curb hallucination
+            temperature = 0.55 if is_roleplay_response else 0.35
+
             response_text = self.voice.generate(
                 final_prompt,
-                temperature=0.8,
+                temperature=temperature,
                 max_tokens=8000,
             )
             
@@ -186,9 +192,6 @@ class AIEngine:
                 print(f"   ⚠️  Response may be truncated ({len(response_text)} chars, estimated {estimated_full_size} tokens)")
                 print(f"   📦 Content appears truncated - returning what we have")
                 # For roleplay mode, return the partial response rather than trying to chunk
-            
-            # Determine if this is a roleplay response
-            is_roleplay_response = strategy.get('approach', '').startswith('roleplay_')
             
             # Post-processing and tracking logic for roleplay...
             response_text = self._post_process_response(response_text, strategy, user_message, conversation_history)
@@ -365,8 +368,17 @@ END OF CONTEXT
         if is_roleplay_response:
             response_text = self.date_conversion_service.convert_earth_date_to_star_trek(response_text)
         
-        # Poetic circuit for casual dialogue using poetic service
-        if strategy.get('approach') in ['simple_chat', 'general'] and self.poetic_service.should_trigger_poetic_circuit(user_message, conversation_history):
+        # Poetic circuit only for casual chitchat (never override database or drink answers)
+        is_factual_or_bar = (
+            strategy.get('has_db_matches')
+            or strategy.get('drink_menu_included')
+            or strategy.get('database_query_type', 'general') != 'general'
+        )
+        if (
+            not is_factual_or_bar
+            and strategy.get('approach') in ['simple_chat', 'general']
+            and self.poetic_service.should_trigger_poetic_circuit(user_message, conversation_history)
+        ):
             print(f"🎭 POETIC SHORT CIRCUIT TRIGGERED")
             response_text = self.poetic_service.get_poetic_response(user_message, response_text)
             
@@ -804,15 +816,26 @@ ROLEPLAY FORMATTING REQUIREMENTS:
 - Location is Dizzy Lizzy's Bar (NOT Ten Forward)
 """
         
-        prompt = f"""You are Elsie, a holographic assistant. {personality_instruction}
+        database_context_block = strategy.get('database_context_block') or (
+            "[DATABASE RECORDS from elsiebrain_db]\nNO MATCHING RECORDS FOUND in elsiebrain_db."
+        )
+
+        prompt = f"""You are Elsie, a holographic bartender and assistant at Dizzy Lizzy's Bar aboard the USS Stardancer. {personality_instruction}
 
 {context_instruction}
 {roleplay_instructions}
+{database_context_block}
+
+STRICT DATABASE GROUNDING RULES (MUST FOLLOW):
+1. Always base factual answers about ships, crew/characters, mission logs, planets, species, fleet events, and lore ONLY on the [DATABASE RECORDS] provided above.
+2. NEVER invent, guess, or hallucinate character names, ship specs, mission events, dates, or fictional sci-fi drink names that are not in the records or menu above.
+3. If the user asks a factual question about a specific person, ship, mission, log, or topic and [DATABASE RECORDS] has NO matching record (or does not contain the answer), clearly and honestly tell the user in Elsie's voice that you checked the fleet database and have no record of it — do NOT make up details.
+4. For drinks, recommend or serve drinks from [HOUSE DRINK MENU] (or ordinary real-world basics if requested) — never invent made-up house drinks.
+
 Response guidelines:
-- Be concise and to the point
-- Use emotes in *asterisks* sparingly and only when natural  
-- Keep responses helpful but brief
-- Don't be overly dramatic or verbose
+- Be concise, accurate, and directly helpful
+- Use emotes in *asterisks* sparingly and only when natural
+- Cite relevant database facts naturally without fabricating anything extra
 {history_context}
 
 User: {user_message}

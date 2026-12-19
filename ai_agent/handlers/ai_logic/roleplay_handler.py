@@ -61,7 +61,20 @@ def handle_roleplay_message(user_message: str, conversation_history: List[Dict],
         
         with thinking_monitor.stage("roleplay_context_build", decision.strategy.get("approach")):
             context_prompt = get_enhanced_roleplay_context(user_message, formatted_history, decision.strategy)
-        decision.pre_generated_response = context_prompt
+
+        from ..ai_knowledge.database_grounding import lookup_database_context
+        grounding = lookup_database_context(user_message, conversation_history)
+        decision.strategy['has_db_matches'] = grounding['has_matches']
+        decision.strategy['drink_menu_included'] = grounding['drink_menu_included']
+        grounding_footer = (
+            "\n\n=== VERIFIED DATABASE & BAR GROUNDING (DO NOT HALLUCINATE) ===\n"
+            f"{grounding['prompt_block']}\n\n"
+            "GROUNDING RULES:\n"
+            "- Only state fleet facts (ships, crew, logs, history, locations) that appear in the verified context/database records above.\n"
+            "- For drinks, only offer drinks from the house menu above (or standard real-world basics) — never invent fictional drink names.\n"
+            "- If asked about a person, ship, log, or fact with no matching record, say honestly in-character that it isn't in your archives."
+        )
+        decision.pre_generated_response = f"{context_prompt}{grounding_footer}"
 
     return decision
 
