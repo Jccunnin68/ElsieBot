@@ -777,10 +777,16 @@ END OF CONTEXT
         # Build conversation history context
         history_context = ""
         if conversation_history:
-            recent_history = conversation_history[-3:]  # Last 3 exchanges
+            recent_history = conversation_history[-6:]
             history_context = "\n\nRecent conversation:\n"
             for i, msg in enumerate(recent_history):
-                history_context += f"{i+1}. {msg}\n"
+                if isinstance(msg, dict):
+                    role = msg.get('role', 'user')
+                    content = msg.get('content', '')
+                    speaker = "Elsie" if role == "assistant" else msg.get('author') or "User"
+                    history_context += f"{i+1}. {speaker}: {content}\n"
+                else:
+                    history_context += f"{i+1}. {msg}\n"
         
         # Check if this is a roleplay context
         is_roleplay = strategy.get('approach', '').startswith('roleplay_')

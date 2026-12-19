@@ -49,7 +49,7 @@ def coordinate_response(user_message: str, conversation_history: list, channel_c
     
     # For now, return a simple response since the old routing system is being refactored
     # TODO: Implement proper routing with the new service architecture
-    return route_message(user_message, channel_context)
+    return route_message(user_message, channel_context, conversation_history)
     
     # COMMENTED OUT: Old complex routing logic
     # This will be reimplemented with the new service architecture

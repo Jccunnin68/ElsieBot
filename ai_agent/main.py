@@ -1,22 +1,57 @@
 """Main FastAPI application for the AI Agent"""
 
+from concurrent.futures import ThreadPoolExecutor
+from contextlib import asynccontextmanager
 import os
-from fastapi import FastAPI, HTTPException
-from fastapi.staticfiles import StaticFiles
-from fastapi.responses import FileResponse, JSONResponse
-from pydantic import BaseModel
-from handlers.ai_coordinator.response_coordinator import coordinate_response
 import traceback
+
+from fastapi import FastAPI, HTTPException
+from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import FileResponse, JSONResponse
+from fastapi.staticfiles import StaticFiles
+from pydantic import BaseModel
+import requests
+
+import config
+from handlers.ai_coordinator.response_coordinator import coordinate_response
 
 # Check if cleanup flag is set
 CLEANUP_ON_STARTUP = os.getenv("CLEANUP_DATABASE", "false").lower() == "true"
+
+ENGINE_SPECS = [
+    ("voice", "Voice", lambda: (config.OLLAMA_VOICE_URL, config.OLLAMA_VOICE_MODEL)),
+    ("attention", "Attention", lambda: (config.OLLAMA_ATTENTION_URL, config.OLLAMA_ATTENTION_MODEL)),
+    ("emotion", "Emotion", lambda: (config.OLLAMA_EMOTION_URL, config.OLLAMA_EMOTION_MODEL)),
+    ("logic", "Logic", lambda: (config.OLLAMA_LOGIC_URL, config.OLLAMA_LOGIC_MODEL)),
+    ("knowledge", "Knowledge", lambda: (config.OLLAMA_KNOWLEDGE_URL, config.OLLAMA_KNOWLEDGE_MODEL)),
+    ("wisdom", "Wisdom", lambda: (config.OLLAMA_WISDOM_URL, config.OLLAMA_WISDOM_MODEL)),
+]
+
+
+def _check_engine(spec):
+    key, label, get_cfg = spec
+    url, model = get_cfg()
+    online = False
+    if url:
+        try:
+            resp = requests.get(f"{url.rstrip('/')}/api/tags", timeout=0.5)
+            online = resp.status_code == 200
+        except Exception:
+            online = False
+    return {
+        "key": key,
+        "label": label,
+        "model": model,
+        "url": url,
+        "online": online,
+    }
+
 
 class ChatMessage(BaseModel):
     message: str
     context: dict = {}
     conversation_history: list = []
 
-from contextlib import asynccontextmanager
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
@@ -62,6 +97,14 @@ async def lifespan(app: FastAPI):
 # Initialize FastAPI app with lifespan
 app = FastAPI(title="Elsie AI Agent", lifespan=lifespan)
 
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=["*"],
+    allow_credentials=False,
+    allow_methods=["*"],
+    allow_headers=["*"],
+)
+
 # Serve static files
 app.mount("/static", StaticFiles(directory="static"), name="static")
 
@@ -79,14 +122,21 @@ async def process_message(message: ChatMessage):
         print(f"   Raw Context: {message.context}")
         print(f"   Conversation History: {message.conversation_history}")
         
-        # Process channel context
+        # Process channel context (normalize keys used across handlers)
         channel_context = {}
         if message.context:
             try:
+                channel_name = message.context.get('channel_name') or message.context.get('name')
+                channel_type = message.context.get('channel_type') or message.context.get('type') or 'unknown'
+                channel_id = message.context.get('channel_id') or message.context.get('session_id')
                 channel_context = {
-                    'channel_id': message.context.get('channel_id'),
-                    'channel_name': message.context.get('channel_name'),
-                    'channel_type': message.context.get('channel_type'),
+                    'session_id': message.context.get('session_id') or channel_id,
+                    'platform': message.context.get('platform', 'web'),
+                    'channel_id': channel_id,
+                    'channel_name': channel_name,
+                    'name': channel_name,
+                    'channel_type': channel_type,
+                    'type': channel_type,
                     'is_dm': message.context.get('is_dm', False),
                     'is_thread': message.context.get('is_thread', False),
                     'guild_id': message.context.get('guild_id'),
@@ -140,16 +190,78 @@ async def process_message(message: ChatMessage):
             detail=f"Unhandled error: {str(e)}"
         )
 
+def _check_database() -> str:
+    try:
+        from handlers.service_container import get_db_controller
+        with get_db_controller().get_connection() as conn:
+            with conn.cursor() as cur:
+                cur.execute("SELECT 1")
+        return "healthy"
+    except Exception:
+        return "unhealthy"
+
+
 @app.get("/health")
 async def health_check():
     """Health check endpoint"""
-    db_status = "healthy"
+    return {"status": "healthy", "service": "elsie-ai-agent", "database": _check_database()}
+
+
+@app.get("/status")
+async def system_status():
+    """Detailed status for the local chat frontend (DB, Gemma engines, roleplay state)."""
+    db_status = _check_database()
+
+    with ThreadPoolExecutor(max_workers=len(ENGINE_SPECS)) as pool:
+        engines = list(pool.map(_check_engine, ENGINE_SPECS))
+
+    roleplay = {
+        "is_roleplaying": False,
+        "channel_id": None,
+        "channel_name": None,
+        "dgm_session": False,
+        "listening_mode": False,
+        "participants": [],
+        "scene_context": {},
+    }
     try:
-        from handlers.service_container import get_db_controller
-        get_db_controller().get_all_categories()
+        from handlers.service_container import get_roleplay_state
+        rp_state = get_roleplay_state()
+        roleplay = {
+            "is_roleplaying": rp_state.is_roleplaying,
+            "channel_id": rp_state.roleplay_channel_id,
+            "channel_name": rp_state.roleplay_channel_name,
+            "dgm_session": rp_state.is_dgm_session() if rp_state.is_roleplaying else False,
+            "listening_mode": rp_state.listening_mode if rp_state.is_roleplaying else False,
+            "participants": rp_state.get_participant_names() if rp_state.is_roleplaying else [],
+            "scene_context": rp_state.get_dgm_scene_context() if rp_state.is_roleplaying else {},
+        }
     except Exception:
-        db_status = "unhealthy"
-    return {"status": "healthy", "service": "elsie-ai-agent", "database": db_status}
+        pass
+
+    return {
+        "status": "healthy",
+        "service": "elsie-ai-agent",
+        "database": db_status,
+        "engines": engines,
+        "roleplay": roleplay,
+    }
+
+
+@app.get("/menu")
+async def drink_menu():
+    """Return Elsie's galactic drink menu."""
+    from handlers.service_container import get_drink_service
+    drink_service = get_drink_service()
+    drinks = [
+        {"name": name.title(), "key": name, "description": desc}
+        for name, desc in drink_service.DRINK_INFO.items()
+    ]
+    return {
+        "status": "success",
+        "menu_text": drink_service.get_menu_response(),
+        "drinks": drinks,
+    }
 
 @app.post("/cleanup")
 async def manual_cleanup():

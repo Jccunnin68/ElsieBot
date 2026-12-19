@@ -13,13 +13,19 @@ from typing import Optional, Dict, Any
 from ..service_container import get_roleplay_state, get_context_analysis_service
 
 
-def route_message(user_message: str, channel_context: Optional[Dict[str, Any]] = None) -> str:
+def route_message(
+    user_message: str,
+    channel_context: Optional[Dict[str, Any]] = None,
+    conversation_history: Optional[list] = None,
+) -> str:
     """
     Route incoming messages to appropriate handlers based on current state.
     
     This is the main entry point for message routing logic.
     All responses go through the LLM with appropriate context.
     """
+    history = conversation_history or []
+
     # Get services
     rp_state = get_roleplay_state()
     context_service = get_context_analysis_service()
@@ -36,23 +42,23 @@ def route_message(user_message: str, channel_context: Optional[Dict[str, Any]] =
         print(f"   🎬 DGM POST DETECTED - Routing to roleplay handler")
         print(f"   🎯 DGM Action: {dgm_result.get('action')}")
         print(f"   🎭 Triggers Roleplay: {dgm_result.get('triggers_roleplay')}")
-        return _handle_roleplay_message_properly(user_message, [], channel_context)  # DGM posts always go to roleplay handler
+        return _handle_roleplay_message_properly(user_message, history, channel_context)
     
     # Check roleplay state and handle cross-channel scenarios
     if rp_state.is_roleplaying:
         if channel_context and not rp_state.is_message_from_roleplay_channel(channel_context):
             return handle_cross_channel_busy(rp_state, channel_context)
-        return _handle_roleplay_message_properly(user_message, [], channel_context)  # conversation_history would be passed from caller
+        return _handle_roleplay_message_properly(user_message, history, channel_context)
     
     # Route to standard handler for non-roleplay scenarios
-    return handle_standard_message(user_message)
+    return handle_standard_message(user_message, history)
 
 
 def handle_cross_channel_busy(rp_state, channel_context: Dict[str, Any]) -> str:
     """
     Handle cross-channel messages when Elsie is busy roleplaying in another channel.
     """
-    current_channel = rp_state.current_roleplay_channel
+    current_channel = rp_state.roleplay_channel_name or "another channel"
     busy_message = f"*interface flickers briefly* I'm currently engaged in roleplay in #{current_channel}. "
     busy_message += "I'll be available for other interactions once that session concludes."
     return busy_message
@@ -125,13 +131,14 @@ def handle_roleplay_message(user_message: str, conversation_history: list) -> st
         return "I'm experiencing some technical difficulties during roleplay. Please try again in a moment."
 
 
-def handle_standard_message(user_message: str) -> str:
+def handle_standard_message(user_message: str, conversation_history: Optional[list] = None) -> str:
     """
     Handle standard (non-roleplay) messages.
     All messages go through the LLM with appropriate contextual information.
     """
     # Import services from service container
     from ..service_container import get_ai_engine
+    history = conversation_history or []
     
     try:
         # Detect contextual information to pass to LLM
@@ -149,10 +156,10 @@ def handle_standard_message(user_message: str) -> str:
         # Always use AI engine - no mocking responses
         ai_engine = get_ai_engine()
         if hasattr(ai_engine, 'generate_ai_response'):
-            return ai_engine.generate_ai_response(user_message, strategy, [])
+            return ai_engine.generate_ai_response(user_message, strategy, history)
         else:
             # Fallback if method name is different
-            return ai_engine.generate_response_with_strategy(user_message, strategy, [])
+            return ai_engine.generate_response_with_strategy(user_message, strategy, history)
         
     except Exception as e:
         print(f"Error in standard handler: {e}")

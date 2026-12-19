@@ -31,7 +31,7 @@ def handle_roleplay_message(user_message: str, conversation_history: List[Dict],
     if dgm_decision:
         dgm_post_info = check_dgm_post(user_message)
         if dgm_post_info and dgm_post_info.get('is_scene_end'):
-            rp_state.end_roleplay_session()
+            rp_state.end_roleplay_session("dgm_scene_end")
             print("🎬 DGM has ended the scene. Roleplay session terminated.")
         return dgm_decision
 
