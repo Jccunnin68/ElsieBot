@@ -35,7 +35,7 @@ LORE_ONLY_PATTERNS = [
 DIRECT_LLM_PATTERNS = [
     r"^\s*(?:hi|hello|hey|greetings|good\s+(?:morning|afternoon|evening)|how\s+are\s+you|how'?s\s+it\s+going|what'?s\s+up|thanks|thank\s+you|bye|goodbye|see\s+you)\b",
     r"\b(?:write\s+(?:a|me|some)|code\s+(?:a|me)|implement|refactor|debug|fix\s+this\s+code|python\s+function|javascript\s+function|sql\s+query|regex\s+for)\b",
-    r"\b(?:summarize\s+this|rewrite\s+this|translate\s+this|brainstorm|give\s+me\s+ideas|poem|story|haiku|joke|riddle)\b",
+    r"\b(?:summarize\s+this|rewrite\s+this|translate|how\s+do\s+you\s+say\b|in\s+(?:german|spanish|french|italian|japanese|russian|latin|klingon)|brainstorm|give\s+me\s+ideas|poem|story|haiku|joke|riddle)\b",
     r"\b(?:calculate|solve\s+for|what\s+is\s+\d+\s*[\+\-\*\/\^])",
 ]
 
@@ -215,12 +215,12 @@ def format_web_results_block(results: List[Dict[str, str]], query: str) -> str:
     if not results:
         return ""
     today = datetime.now().strftime("%B %d, %Y")
-    lines = [f"[WEB SEARCH RESULTS (live internet search on {today} for: '{query}')]"]
+    lines = [f"## Live Web Search Results (searched {today} for '{query}')"]
     for idx, item in enumerate(results, 1):
         title = item.get("title") or "Untitled"
         snippet = item.get("snippet") or ""
         url = item.get("url") or ""
-        url_part = f" ({url})" if url else ""
+        url_part = f" — {url}" if url else ""
         lines.append(f"{idx}. {title}{url_part}\n   {snippet}")
     return "\n".join(lines)
 

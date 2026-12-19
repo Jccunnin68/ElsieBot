@@ -56,3 +56,41 @@ class LocalGemma:
             )
             response.raise_for_status()
             return (response.json().get("response") or "").strip()
+
+    def chat(
+        self,
+        messages: list,
+        temperature: float = 0.7,
+        max_tokens: int = None,
+        top_p: float = None,
+        top_k: int = None,
+    ) -> str:
+        if not self.configured:
+            raise RuntimeError("Local Gemma URL is not configured")
+
+        options = {"temperature": temperature}
+        if max_tokens:
+            options["num_predict"] = max_tokens
+        if top_p is not None:
+            options["top_p"] = top_p
+        if top_k is not None:
+            options["top_k"] = top_k
+
+        payload = {
+            "model": self.model,
+            "messages": messages,
+            "stream": False,
+            "options": options,
+        }
+        prompt_chars = sum(len(str(m.get("content", ""))) for m in messages)
+
+        with thinking_monitor.track_llm_call(
+            self.engine_key, self.model, self.base_url, prompt_chars
+        ):
+            response = requests.post(
+                f"{self.base_url}/api/chat",
+                json=payload,
+                timeout=300,
+            )
+            response.raise_for_status()
+            return ((response.json().get("message") or {}).get("content") or "").strip()

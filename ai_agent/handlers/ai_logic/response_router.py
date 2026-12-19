@@ -141,12 +141,33 @@ def handle_standard_message(user_message: str, conversation_history: Optional[li
     # Import services from service container
     from ..service_container import get_ai_engine
     from ..ai_knowledge.database_grounding import lookup_database_context
-    from ..ai_knowledge.web_search import lookup_web_context
+    from ..ai_knowledge.web_search import (
+        _is_direct_llm_task,
+        _is_explicit_web_request,
+        _is_lore_only_query,
+        lookup_web_context,
+    )
     history = conversation_history or []
     
     try:
-        # Always check elsiebrain_db first (fast GIN-indexed lookup)
-        grounding = lookup_database_context(user_message, history)
+        # Skip local Starfleet archive lookup for pure general LLM tasks (translations, coding, math)
+        # or explicit web searches unless the user also references fleet/Starfleet lore
+        skip_db = (
+            (_is_direct_llm_task(user_message) or _is_explicit_web_request(user_message))
+            and not _is_lore_only_query(user_message)
+        )
+        if skip_db:
+            grounding = {
+                "query_type": "general",
+                "source_kind": "none",
+                "query_used": "",
+                "records": [],
+                "has_matches": False,
+                "drink_menu_included": False,
+                "prompt_block": "",
+            }
+        else:
+            grounding = lookup_database_context(user_message, history)
 
         # In standard mode, search the live internet when appropriate
         web_context = lookup_web_context(

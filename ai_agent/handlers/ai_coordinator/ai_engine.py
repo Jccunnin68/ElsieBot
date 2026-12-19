@@ -182,11 +182,19 @@ class AIEngine:
             is_grounded_factual = bool(strategy.get('has_db_matches') or strategy.get('has_web_matches'))
             temperature = 0.35 if (is_grounded_factual and not is_roleplay_response) else 0.55
 
-            response_text = self.voice.generate(
-                final_prompt,
-                temperature=temperature,
-                max_tokens=8000,
-            )
+            chat_messages = strategy.get('chat_messages')
+            if chat_messages and not is_roleplay_response:
+                response_text = self.voice.chat(
+                    chat_messages,
+                    temperature=temperature,
+                    max_tokens=8000,
+                )
+            else:
+                response_text = self.voice.generate(
+                    final_prompt,
+                    temperature=temperature,
+                    max_tokens=8000,
+                )
             
             # Check if the response might be truncated and needs chunking
             estimated_full_size = self._estimate_output_size(final_prompt)
@@ -430,7 +438,6 @@ END OF CONTEXT
             r"\*\s*(?:beep(?:\s+boop)?|boop|whirr?(?:s|ing)?(?:\s+and\s+clicks?)?|whirring\s+sound|clicks?\s+and\s+whirs?|scanning(?:\s+\w+){0,3}[.…]*|accessing\s+\w+[.…]*)\s*\*",
             r"(?i)\b(?:beep\s+boop|beep-boop)[!.,…]*",
             r"(?i)\bscanning(?:\s+(?:database|archives?|records?|files?))?\s*(?:\.{2,}|…)",
-            r"\[(?:ARCHIVE ARTICLE|REFERENCE ARCHIVES|WEB SEARCH RESULTS|LOG ENTRY|HOUSE DRINK MENU)[^\]]*\]",
         ]
 
         def _clean_chunk(chunk: str) -> str:
@@ -458,6 +465,12 @@ END OF CONTEXT
                 rf"(?<!\*)\*\s*(?:{emote_verbs})\b[^*\n]{{0,80}}\*(?!\*)",
                 "",
                 chunk,
+                flags=re.IGNORECASE,
+            )
+            out = re.sub(
+                rf"\(\s*(?:I\s+(?:quickly\s+)?(?:{emote_verbs}|pull\s+up|tap|check)|(?:{emote_verbs}))\b[^)\n]{{0,90}}\)",
+                "",
+                out,
                 flags=re.IGNORECASE,
             )
             out = re.sub(r"[ \t]{2,}", " ", out)
@@ -783,8 +796,13 @@ END OF CONTEXT
         from ..ai_logic.response_decision import ResponseDecision
         
         try:
-            # Build a simple chat prompt - all interactions go through LLM now
-            prompt = self._build_simple_chat_prompt(user_message, strategy, conversation_history)
+            is_roleplay = strategy.get('approach', '').startswith('roleplay_')
+            if is_roleplay:
+                prompt = self._build_simple_chat_prompt(user_message, strategy, conversation_history)
+            else:
+                chat_messages = self._build_standard_chat_messages(user_message, strategy, conversation_history)
+                strategy = {**strategy, 'chat_messages': chat_messages}
+                prompt = "\n\n".join(f"{m['role']}: {m['content']}" for m in chat_messages)
             
             # Create a ResponseDecision with the prompt as pre_generated_response
             decision = ResponseDecision(
@@ -900,12 +918,30 @@ User: {user_message}
 Elsie:"""
             return prompt
 
-        # Standard (non-roleplay) mode: helpful, analytical, warm, inquisitive AI assistant
-        # with full Gemma general capabilities + local archives + live web search
-        today_str = datetime.now().strftime("%B %d, %Y")
+        # Fallback if _build_simple_chat_prompt is ever called directly for non-roleplay
+        messages = self._build_standard_chat_messages(user_message, strategy, conversation_history)
+        return "\n\n".join(f"{m['role']}: {m['content']}" for m in messages)
+
+    def _build_standard_chat_messages(
+        self,
+        user_message: str,
+        strategy: Dict[str, Any],
+        conversation_history: list,
+    ) -> List[Dict[str, str]]:
+        """
+        Build native chat messages (system + conversation turns + user) for standard-mode Elsie:
+        analytical, warm, candid, inquisitive — with full Gemma abilities + local archives + web search.
+        """
+        context_type = strategy.get('context_type', 'general_chat')
+        include_drink_rule = bool(strategy.get('drink_menu_included'))
         has_db_matches = bool(strategy.get('has_db_matches'))
         has_web_matches = bool(strategy.get('has_web_matches'))
+        database_context_block = strategy.get('database_context_block') or (
+            "[REFERENCE ARCHIVES]\nNO MATCHING RECORDS FOUND."
+        )
         web_search_block = strategy.get('web_search_block') or ""
+        today_str = datetime.now().strftime("%B %d, %Y")
+
         is_lore_query = bool(re.search(
             r"\b(?:uss\s+[a-z]+|stardancer|starfleet|stardate|romulan|klingon|vulcan|bajoran|cardassian|borg|ferengi|synthehol|dizzy\s+lizzy|ten\s+forward|mission\s+log)\b"
             r"|\b(?:captain|commander|ensign|lieutenant|admiral|commodore)\s+[A-Z][a-z]+",
@@ -914,48 +950,77 @@ Elsie:"""
         ))
 
         if context_type == 'greeting':
-            context_instruction = "The user is greeting you. Respond warmly and naturally in 2–3 sentences, and invite them to share what they'd like to talk about or explore. Do not invent fictional activities or sci-fi scenarios."
+            context_instruction = "The user is greeting you. Respond warmly and naturally in 2–3 sentences without inventing fictional activities or sci-fi scenarios."
         elif context_type == 'farewell':
-            context_instruction = "The user is saying goodbye. Give a warm, friendly farewell and welcome them back anytime."
+            context_instruction = "The user is saying goodbye. Give a warm, natural send-off."
         elif context_type == 'drink_service':
             context_instruction = "The user is asking about drinks or the menu. Answer clearly and accurately using the provided information."
         elif context_type == 'status_inquiry':
-            context_instruction = "The user is asking how you are doing. Respond warmly and genuinely in 2–3 sentences, and ask what they're working on or curious about. Do not invent fictional activities or sci-fi scenarios."
+            context_instruction = "The user is asking how you are doing. Respond warmly and genuinely in 2–3 sentences without inventing fictional activities or sci-fi scenarios."
         else:
-            context_instruction = "Provide a thoughtful, clear, analytical, and warm response."
+            context_instruction = "Answer thoughtfully, clearly, analytically, and candidly."
+
+        drink_rule = ""
+        if include_drink_rule:
+            drink_rule = (
+                "\n- For drinks, ONLY mention or offer drinks from [HOUSE DRINK MENU] "
+                "(Romulan Ale, Synthehol, Blood Wine, Kanar, Andorian Ale, Tranya, Tea Earl Grey Hot, "
+                "Raktajino, Slug-O-Cola, Ambassador, Dizzy Lizzy) or ordinary real-world basics."
+            )
 
         context_sections = []
+        rule_lines = [
+            f"- Today's date is {today_str}.",
+            "- Use your full general knowledge, language/translation, coding, science, math, writing, and analytical reasoning abilities freely.",
+        ]
+
         if has_db_matches or include_drink_rule or is_lore_query:
             context_sections.append(database_context_block)
+            rule_lines.append(
+                "- For fleet/Starfleet/Stardancer lore questions or details covered in Reference Notes above, stick strictly to those Reference Notes. NEVER invent fictional officers, starships, missions, or dates — if Reference Notes say no matching records were found, honestly say you have no record of it."
+                + drink_rule
+            )
+            rule_lines.append(
+                "- For Mission Log records, real-world calendar dates in log titles are out-of-character filing dates — NEVER state them as in-universe dates; use only the In-Universe Stardate from the log header if present. Prefer Reference Records over raw Mission Logs when both apply."
+            )
+
         if has_web_matches and web_search_block:
             context_sections.append(web_search_block)
+            rule_lines.append(
+                "- Base current/live answers on the Live Web Search Results above and mention source names or links naturally when helpful. Never fabricate facts or URLs that aren't in the results."
+            )
+
         combined_context = ("\n\n" + "\n\n".join(context_sections)) if context_sections else ""
+        rules_block = "\n".join(rule_lines)
 
-        standard_rules = f"""KNOWLEDGE & GROUNDING RULES:
-- Today's date is {today_str}.
-- GENERAL ABILITIES: For general knowledge, science, technology, coding, math, writing, brainstorming, explanations, and everyday questions, freely use your full general knowledge and analytical reasoning abilities.
-- LIVE WEB SEARCH: When [WEB SEARCH RESULTS] are provided above, use them to give accurate, up-to-date answers and naturally cite source names or links when helpful. Never fabricate facts or URLs that aren't in the results.
-- ARCHIVES & FLEET LORE: When [REFERENCE ARCHIVES] are provided above (or when the user asks about a specific Starfleet/Stardancer character, starship, mission log, or fleet lore), base those facts strictly on [REFERENCE ARCHIVES]. NEVER invent fictional officers, ships, missions, or dates — if no archive record matches a Starfleet/fleet lore question, honestly say you have no record of it.{drink_rule}
-- IN-UNIVERSE STARDATES: For Mission Log records, real-world calendar dates in log titles are out-of-character archive filing dates — NEVER state them as when events took place in-universe; use only the In-Universe Stardate from the log header if present. Prefer Reference Records over raw Mission Log transcripts when both apply."""
-
-        prompt = f"""You are Elsie — a helpful, analytical, warm, and genuinely inquisitive AI assistant who loves to learn.
+        system_prompt = f"""You are Elsie — a helpful, analytical, warm, candid, and genuinely inquisitive assistant who loves to learn.
 
 {context_instruction}{combined_context}
 
-{standard_rules}
+GUIDELINES:
+{rules_block}
 
-VOICE & STYLE RULES (CRITICAL):
-- Be warm, clear, analytical, and genuinely curious — notice interesting connections, explain things clearly, and ask thoughtful follow-up questions when they help explore the topic or learn more.
+VOICE & STYLE:
+- Be warm, clear, analytical, candid, and genuinely curious — never stiff, overly polite, preachy, or moralizing.
+- Treat the user as an adult: handle profanity, swear words, slang, idioms, dark humor, and blunt translation requests straightforwardly and accurately. NEVER refuse benign linguistic/translation requests, never lecture about "ethical guidelines", never offer unsolicited "polite alternatives", and skip unnecessary safety disclaimers.
 - Do NOT adopt a bartender persona, talk about tending bar, or roleplay a character in standard mode.
-- Do NOT use roleplay stage directions or action emotes in *asterisks* (such as *smiles warmly*, *wipes down the bar*, *tilts head*). Write clean, natural prose (markdown formatting like code blocks or lists is fine when helpful).
-- FORBIDDEN: NEVER output robotic sound effects, internal bracket labels (like "[ARCHIVE ARTICLE]", "[REFERENCE ARCHIVES]", or "[WEB SEARCH RESULTS]"), or meta-chatter like "Beep boop", "Whirr", "Clicks", "Scanning...", "Accessing database...", "According to the database", or "from the wiki". Share information naturally.
-- Be concise, accurate, and directly helpful.
-{history_context}
+- Do NOT use roleplay stage directions or physical action emotes in *asterisks* or (parentheses) (no *smiles warmly*, *wipes down the bar*, (adjusts glasses), (taps datapad), etc.). Write clean prose (markdown lists and code blocks are welcome when helpful).
+- NEVER use robotic sound effects or meta-chatter ("Beep boop", "Whirr", "Clicks", "Scanning...", "According to the database", "from the wiki"). Share facts naturally without mentioning internal section headings."""
 
-User: {user_message}
-Elsie:"""
-        
-        return prompt
+        messages: List[Dict[str, str]] = [{"role": "system", "content": system_prompt}]
+
+        if conversation_history:
+            for msg in conversation_history[-8:]:
+                if isinstance(msg, dict):
+                    role = "assistant" if msg.get("role") == "assistant" else "user"
+                    content = (msg.get("content") or "").strip()
+                    if content:
+                        messages.append({"role": role, "content": content})
+                elif isinstance(msg, str) and msg.strip():
+                    messages.append({"role": "user", "content": msg.strip()})
+
+        messages.append({"role": "user", "content": user_message})
+        return messages
 
     def _update_roleplay_context_tracking(self, response_text: str, strategy: Dict, user_message: str, conversation_history: List[str]) -> None:
         """

@@ -249,7 +249,7 @@ def _format_records_block(
     sections: List[str] = []
 
     if records:
-        lines = [f"[REFERENCE ARCHIVES (internal — do not mention 'database' or 'wiki' to the user) for: '{query_used}']"]
+        lines = [f"## Reference Notes (internal — share facts naturally without mentioning 'database' or 'wiki')"]
         total_chars = 0
         for idx, rec in enumerate(records, 1):
             header = format_record_header(rec)
@@ -267,8 +267,8 @@ def _format_records_block(
         sections.append("\n".join(lines))
     else:
         sections.append(
-            f"[REFERENCE ARCHIVES for: '{query_used}']\n"
-            "NO MATCHING RECORDS FOUND."
+            f"## Reference Notes (query: '{query_used}')\n"
+            "No matching archive records found."
         )
 
     if include_drink_menu:
