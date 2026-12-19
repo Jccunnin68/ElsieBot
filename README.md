@@ -38,13 +38,33 @@ The agent employs a decoupled, engine-driven architecture. For a detailed explan
 
 ### Running the Agent
 
-The entire system (AI agent, database, and Discord bot) is orchestrated using Docker Compose.
+The system (AI agent, local web chat UI, database, and optional Discord bot) is orchestrated using Docker Compose.
+
+#### Local Web Chat (no Discord required)
+
+Run the frontend locally with hot reload against a running `ai_agent` (`http://localhost:8000`):
+
+```bash
+cd web_chat
+npm install
+npm run dev
+```
+
+Then open `http://127.0.0.1:4177`.
+
+Or run the AI agent and web chat together via Docker Compose (Discord bot stays optional behind the `discord` profile):
+
+```bash
+docker compose -f docker-compose.local.yml up --build
+```
+
+#### Full Stack
 
 1.  **Build and start the services:**
     ```bash
     docker-compose up --build
     ```
-    This command will build the images for the AI agent, the Discord bot, and the database, then start them in detached mode.
+    This command will build the images for the AI agent, the local web chat UI (`http://localhost:4177`), the Discord bot, and the database.
 
 2.  **View logs:**
     To see the logs from all running services:

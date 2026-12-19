@@ -6,12 +6,10 @@ services:
       - "11434:11434"
     environment:
       OLLAMA_MODEL: gemma3:4b
-      NVIDIA_VISIBLE_DEVICES: all
-      NVIDIA_DRIVER_CAPABILITIES: compute,utility
+      OLLAMA_KEEP_ALIVE: 2m
     volumes:
       - gemma_voice:/root/.ollama
       - ./scripts/ollama-entrypoint.sh:/ollama-entrypoint.sh:ro
-    gpus: all
     entrypoint: ["sh", "/ollama-entrypoint.sh"]
     networks:
       - elsie_models
@@ -23,6 +21,7 @@ services:
       - "11435:11434"
     environment:
       OLLAMA_MODEL: gemma3:4b
+      OLLAMA_KEEP_ALIVE: 2m
     volumes:
       - gemma_attention:/root/.ollama
       - ./scripts/ollama-entrypoint.sh:/ollama-entrypoint.sh:ro
@@ -37,6 +36,7 @@ services:
       - "11436:11434"
     environment:
       OLLAMA_MODEL: gemma3:1b
+      OLLAMA_KEEP_ALIVE: 2m
     volumes:
       - gemma_emotion:/root/.ollama
       - ./scripts/ollama-entrypoint.sh:/ollama-entrypoint.sh:ro
@@ -51,6 +51,7 @@ services:
       - "11437:11434"
     environment:
       OLLAMA_MODEL: gemma3:1b
+      OLLAMA_KEEP_ALIVE: 2m
     volumes:
       - gemma_logic:/root/.ollama
       - ./scripts/ollama-entrypoint.sh:/ollama-entrypoint.sh:ro
@@ -65,6 +66,7 @@ services:
       - "11438:11434"
     environment:
       OLLAMA_MODEL: gemma3:1b
+      OLLAMA_KEEP_ALIVE: 2m
     volumes:
       - gemma_knowledge:/root/.ollama
       - ./scripts/ollama-entrypoint.sh:/ollama-entrypoint.sh:ro
@@ -79,6 +81,7 @@ services:
       - "11439:11434"
     environment:
       OLLAMA_MODEL: gemma3:4b
+      OLLAMA_KEEP_ALIVE: 2m
     volumes:
       - gemma_wisdom:/root/.ollama
       - ./scripts/ollama-entrypoint.sh:/ollama-entrypoint.sh:ro

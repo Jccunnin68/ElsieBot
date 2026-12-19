@@ -39,7 +39,21 @@ services:
       retries: 3
     restart: unless-stopped
 
+  web_chat:
+    build:
+      context: ./web_chat
+      dockerfile: Dockerfile
+    ports:
+      - "4177:80"
+    networks:
+      - elsie_network
+    depends_on:
+      ai_agent:
+        condition: service_healthy
+    restart: unless-stopped
+
   discord_bot:
+    profiles: ["discord"]
     build:
       context: ./discord_bot
       dockerfile: Dockerfile

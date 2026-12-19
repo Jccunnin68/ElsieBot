@@ -11,6 +11,16 @@ import sys
 from datetime import datetime
 import hashlib
 
+def _connect():
+    return psycopg2.connect(
+        host=os.getenv("DB_HOST", "elsiebrain_db"),
+        port=os.getenv("DB_PORT", "5432"),
+        dbname=os.getenv("DB_NAME", "elsiebrain"),
+        user=os.getenv("DB_USER", "elsie"),
+        password=os.getenv("DB_PASSWORD", "elsiexyz"),
+    )
+
+
 def wait_for_db():
     """Wait for database to be ready"""
     print("🔄 Waiting for database to be ready...")
@@ -20,13 +30,7 @@ def wait_for_db():
     
     while retry_count < max_retries:
         try:
-            conn = psycopg2.connect(
-                host="elsiebrain_db",  # Service name in Docker network
-                port="5432",
-                dbname="elsiebrain",
-                user="elsie",
-                password="elsie123"
-            )
+            conn = _connect()
             conn.close()
             print("✅ Database is ready!")
             return True
@@ -43,13 +47,7 @@ def create_schema():
     print("🏗️ Creating database schema...")
     
     try:
-        conn = psycopg2.connect(
-            host="elsiebrain_db",
-            port="5432",
-            dbname="elsiebrain",
-            user="elsie",
-            password="elsie123"
-        )
+        conn = _connect()
         
         with conn.cursor() as cur:
             # Drop existing tables for clean setup
@@ -116,13 +114,7 @@ def populate_sample_data():
     print("🚀 Populating sample Star Trek data...")
     
     try:
-        conn = psycopg2.connect(
-            host="elsiebrain_db",
-            port="5432",
-            dbname="elsiebrain",
-            user="elsie",
-            password="elsie123"
-        )
+        conn = _connect()
         
         # Comprehensive sample data with categories instead of legacy fields
         sample_data = [

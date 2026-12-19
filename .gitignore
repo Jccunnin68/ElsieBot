@@ -45,6 +45,10 @@ go.work
 .DS_Store
 Thumbs.db
 
+# Node / Web Chat
+node_modules/
+web_chat/dist/
+
 # Docker
 .docker/
 

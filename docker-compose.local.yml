@@ -24,7 +24,20 @@ services:
       retries: 3
       start_period: 10s
 
+  web_chat:
+    build:
+      context: ./web_chat
+      dockerfile: Dockerfile
+    ports:
+      - "4177:80"
+    networks:
+      - elsie_network
+    depends_on:
+      ai_agent:
+        condition: service_healthy
+
   discord_bot:
+    profiles: ["discord"]
     build:
       context: ./discord_bot
       dockerfile: Dockerfile
