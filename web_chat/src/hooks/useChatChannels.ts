@@ -1,8 +1,15 @@
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 
 import { sendChatMessage } from '@/lib/api'
 import { loadPersistedState, savePersistedState } from '@/lib/storage'
-import type { Channel, ChannelType, ChatMessage, ComposerMode, UserProfile } from '@/types/chat'
+import type {
+  Channel,
+  ChannelType,
+  ChatMessage,
+  ClientPendingRequest,
+  ComposerMode,
+  UserProfile,
+} from '@/types/chat'
 
 function createId(prefix: string): string {
   if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
@@ -49,7 +56,8 @@ export function formatOutgoingMessage(
 
 export function useChatChannels(onAfterSend?: () => void) {
   const [state, setState] = useState(() => loadPersistedState())
-  const [sendingByChannel, setSendingByChannel] = useState<Record<string, boolean>>({})
+  const [pendingByChannel, setPendingByChannel] = useState<Record<string, ClientPendingRequest>>({})
+  const controllersRef = useRef<Record<string, AbortController>>({})
 
   useEffect(() => {
     savePersistedState(state)
@@ -63,7 +71,13 @@ export function useChatChannels(onAfterSend?: () => void) {
     return state.messagesByChannel[activeChannel.id] || []
   }, [state.messagesByChannel, activeChannel.id])
 
-  const isSending = Boolean(sendingByChannel[activeChannel.id])
+  const pendingRequests = useMemo(
+    () => Object.values(pendingByChannel),
+    [pendingByChannel]
+  )
+
+  const isSending = Boolean(pendingByChannel[activeChannel.id])
+  const isAnySending = pendingRequests.length > 0
 
   const setActiveChannelId = useCallback((channelId: string) => {
     setState((prev) => ({ ...prev, activeChannelId: channelId }))
@@ -130,6 +144,23 @@ export function useChatChannels(onAfterSend?: () => void) {
     }))
   }, [])
 
+  const cancelPendingRequest = useCallback(
+    (channelId: string) => {
+      const controller = controllersRef.current[channelId]
+      if (controller) {
+        controller.abort()
+        delete controllersRef.current[channelId]
+      }
+      setPendingByChannel((prev) => {
+        if (!(channelId in prev)) return prev
+        const next = { ...prev }
+        delete next[channelId]
+        return next
+      })
+    },
+    []
+  )
+
   const sendMessage = useCallback(
     async (rawText: string, mode: ComposerMode = 'normal') => {
       const trimmed = rawText.trim()
@@ -150,8 +181,21 @@ export function useChatChannels(onAfterSend?: () => void) {
         timestamp: new Date().toISOString(),
       }
 
+      const controller = new AbortController()
+      const pendingId = createId('req')
+      controllersRef.current[channel.id] = controller
+
       appendMessage(channel.id, userMessage)
-      setSendingByChannel((prev) => ({ ...prev, [channel.id]: true }))
+      setPendingByChannel((prev) => ({
+        ...prev,
+        [channel.id]: {
+          id: pendingId,
+          channelId: channel.id,
+          channelName: channel.name,
+          messagePreview: payload.length > 90 ? `${payload.slice(0, 89)}…` : payload,
+          startedAt: Date.now(),
+        },
+      }))
 
       try {
         const result = await sendChatMessage({
@@ -159,6 +203,7 @@ export function useChatChannels(onAfterSend?: () => void) {
           channel,
           profile,
           history: historySnapshot,
+          signal: controller.signal,
         })
 
         const reply = (result.response || '').trim()
@@ -197,17 +242,36 @@ export function useChatChannels(onAfterSend?: () => void) {
           })
         }
       } catch (err) {
-        const msg = err instanceof Error ? err.message : 'Unable to reach Elsie AI Agent'
-        appendMessage(channel.id, {
-          id: createId('msg'),
-          role: 'system',
-          kind: 'error',
-          author: 'Connection Error',
-          content: `${msg}. Verify ai_agent is running on port 8000.`,
-          timestamp: new Date().toISOString(),
-        })
+        if (err instanceof DOMException && err.name === 'AbortError') {
+          appendMessage(channel.id, {
+            id: createId('msg'),
+            role: 'system',
+            kind: 'silent',
+            author: 'Thinking Monitor',
+            content: 'Frontend request canceled from Diagnostics — channel unlocked.',
+            timestamp: new Date().toISOString(),
+          })
+        } else {
+          const msg = err instanceof Error ? err.message : 'Unable to reach Elsie AI Agent'
+          appendMessage(channel.id, {
+            id: createId('msg'),
+            role: 'system',
+            kind: 'error',
+            author: 'Connection Error',
+            content: `${msg}. Verify ai_agent is running on port 8000.`,
+            timestamp: new Date().toISOString(),
+          })
+        }
       } finally {
-        setSendingByChannel((prev) => ({ ...prev, [channel.id]: false }))
+        if (controllersRef.current[channel.id] === controller) {
+          delete controllersRef.current[channel.id]
+        }
+        setPendingByChannel((prev) => {
+          if (prev[channel.id]?.id !== pendingId) return prev
+          const next = { ...prev }
+          delete next[channel.id]
+          return next
+        })
         onAfterSend?.()
       }
     },
@@ -221,11 +285,14 @@ export function useChatChannels(onAfterSend?: () => void) {
     messagesByChannel: state.messagesByChannel,
     profile: state.profile,
     isSending,
+    isAnySending,
+    pendingRequests,
     setActiveChannelId,
     updateProfile,
     createChannel,
     deleteChannel,
     clearChannelMessages,
     sendMessage,
+    cancelPendingRequest,
   }
 }

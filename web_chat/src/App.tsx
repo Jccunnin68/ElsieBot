@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useCallback, useRef, useState } from 'react'
 
 import { ChatComposer } from '@/components/ChatComposer'
 import { ChatHeader } from '@/components/ChatHeader'
@@ -13,17 +13,17 @@ import { useElsieStatus } from '@/hooks/useElsieStatus'
 import type { ComposerMode } from '@/types/chat'
 
 export function App() {
-  const {
-    status,
-    loading: statusLoading,
-    error: statusError,
-    online,
-    onlineEngines,
-    totalEngines,
-    resettingRoleplay,
-    refresh: refreshStatus,
-    resetRoleplay,
-  } = useElsieStatus()
+  const [composerMode, setComposerMode] = useState<ComposerMode>('normal')
+  const [newChannelOpen, setNewChannelOpen] = useState(false)
+  const [drinkMenuOpen, setDrinkMenuOpen] = useState(false)
+  const [statusOpen, setStatusOpen] = useState(false)
+  const [mobileNavOpen, setMobileNavOpen] = useState(false)
+
+  const refreshStatusRef = useRef<() => Promise<void>>(async () => {})
+
+  const handleAfterSend = useCallback(() => {
+    void refreshStatusRef.current()
+  }, [])
 
   const {
     channels,
@@ -32,21 +32,32 @@ export function App() {
     messagesByChannel,
     profile,
     isSending,
+    isAnySending,
+    pendingRequests,
     setActiveChannelId,
     updateProfile,
     createChannel,
     deleteChannel,
     clearChannelMessages,
     sendMessage,
-  } = useChatChannels(() => {
-    void refreshStatus()
-  })
+    cancelPendingRequest,
+  } = useChatChannels(handleAfterSend)
 
-  const [composerMode, setComposerMode] = useState<ComposerMode>('normal')
-  const [newChannelOpen, setNewChannelOpen] = useState(false)
-  const [drinkMenuOpen, setDrinkMenuOpen] = useState(false)
-  const [statusOpen, setStatusOpen] = useState(false)
-  const [mobileNavOpen, setMobileNavOpen] = useState(false)
+  const {
+    status,
+    loading: statusLoading,
+    error: statusError,
+    lastPollMs,
+    online,
+    onlineEngines,
+    totalEngines,
+    resettingRoleplay,
+    refresh: refreshStatus,
+    resetRoleplay,
+    clearThinking,
+  } = useElsieStatus(statusOpen || isAnySending)
+
+  refreshStatusRef.current = refreshStatus
 
   // Fall back to normal mode when viewing a DM channel where DGM posts are blocked
   const effectiveComposerMode: ComposerMode =
@@ -56,11 +67,24 @@ export function App() {
 
   const roleplay = status?.roleplay
   const roleplayChannelId = roleplay?.is_roleplaying ? roleplay.channel_id : null
-  const isRoleplayActiveHere = Boolean(roleplay?.is_roleplaying && roleplay.channel_id === activeChannel.id)
+  const isRoleplayActiveHere = Boolean(
+    roleplay?.is_roleplaying && roleplay.channel_id === activeChannel.id
+  )
+
+  const activeRequests = status?.thinking?.active_requests ?? []
+  const activeChannelThinking = activeRequests.find((r) => r.channel_id === activeChannel.id)
+  const isThinkingAnywhere = isAnySending || activeRequests.length > 0
+  const isStalledAnywhere =
+    Boolean(statusError && isAnySending) || activeRequests.some((r) => r.stalled)
 
   const handleOrderDrink = (drinkName: string) => {
     const orderMode: ComposerMode = effectiveComposerMode === 'character' ? 'character' : 'normal'
     void sendMessage(`Could I get a ${drinkName}, please?`, orderMode)
+  }
+
+  const openDiagnostics = () => {
+    setStatusOpen(true)
+    void refreshStatus()
   }
 
   const sidebarProps = {
@@ -80,10 +104,7 @@ export function App() {
     onDeleteChannel: deleteChannel,
     onUpdateProfile: updateProfile,
     onOpenMenu: () => setDrinkMenuOpen(true),
-    onOpenStatus: () => {
-      setStatusOpen(true)
-      void refreshStatus()
-    },
+    onOpenStatus: openDiagnostics,
   }
 
   return (
@@ -103,12 +124,11 @@ export function App() {
           channel={activeChannel}
           messageCount={activeMessages.length}
           roleplay={roleplay}
+          isThinking={isThinkingAnywhere}
+          isStalled={isStalledAnywhere}
           resettingRoleplay={resettingRoleplay}
           onOpenMobileNav={() => setMobileNavOpen(true)}
-          onOpenStatus={() => {
-            setStatusOpen(true)
-            void refreshStatus()
-          }}
+          onOpenStatus={openDiagnostics}
           onClearMessages={() => clearChannelMessages(activeChannel.id)}
           onResetRoleplay={() => void resetRoleplay()}
         />
@@ -117,6 +137,8 @@ export function App() {
           channel={activeChannel}
           messages={activeMessages}
           isSending={isSending}
+          activeThinking={activeChannelThinking}
+          onOpenDiagnostics={openDiagnostics}
           onSelectStarter={(text, mode) => void sendMessage(text, mode)}
         />
 
@@ -150,9 +172,13 @@ export function App() {
         status={status}
         loading={statusLoading}
         error={statusError}
+        lastPollMs={lastPollMs}
+        pendingRequests={pendingRequests}
         resettingRoleplay={resettingRoleplay}
         onRefresh={() => void refreshStatus()}
         onResetRoleplay={() => void resetRoleplay()}
+        onCancelPending={cancelPendingRequest}
+        onClearThinking={() => void clearThinking()}
       />
     </div>
   )

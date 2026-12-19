@@ -10,7 +10,12 @@ import {
 
 import { Button } from '@/components/ui/button'
 import { formatMessageText } from '@/lib/formatMessage'
-import type { Channel, ChatMessage, ComposerMode } from '@/types/chat'
+import type {
+  ActiveThinkingRequest,
+  Channel,
+  ChatMessage,
+  ComposerMode,
+} from '@/types/chat'
 
 interface StarterPrompt {
   label: string
@@ -90,6 +95,8 @@ interface MessageListProps {
   channel: Channel
   messages: ChatMessage[]
   isSending: boolean
+  activeThinking?: ActiveThinkingRequest
+  onOpenDiagnostics: () => void
   onSelectStarter: (text: string, mode: ComposerMode) => void
 }
 
@@ -97,6 +104,8 @@ export function MessageList({
   channel,
   messages,
   isSending,
+  activeThinking,
+  onOpenDiagnostics,
   onSelectStarter,
 }: MessageListProps) {
   const bottomRef = useRef<HTMLDivElement | null>(null)
@@ -244,10 +253,24 @@ export function MessageList({
             <div className="mt-0.5 flex size-8 shrink-0 items-center justify-center rounded-xl bg-amber-500/15 text-amber-400 ring-1 ring-amber-400/30">
               <Sparkles className="size-4" />
             </div>
-            <div className="inline-flex items-center gap-2 rounded-2xl rounded-tl-sm border border-border/80 bg-card px-4 py-3 text-xs text-muted-foreground">
+            <button
+              type="button"
+              onClick={onOpenDiagnostics}
+              className="inline-flex items-center gap-2 rounded-2xl rounded-tl-sm border border-border/80 bg-card px-4 py-3 text-left text-xs text-muted-foreground transition-colors hover:border-amber-400/40 hover:text-foreground"
+              title="Open Thinking Monitor in Diagnostics"
+            >
               <Loader2 className="size-3.5 animate-spin text-amber-400" />
-              <span>Elsie is thinking...</span>
-            </div>
+              <span>
+                {activeThinking?.active_engine
+                  ? `Elsie is thinking · gemma-${activeThinking.active_engine.key} (${(activeThinking.elapsed_ms / 1000).toFixed(1)}s)`
+                  : activeThinking
+                    ? `Elsie is thinking · ${activeThinking.current_stage.replace(/_/g, ' ')} (${(activeThinking.elapsed_ms / 1000).toFixed(1)}s)`
+                    : 'Elsie is thinking...'}
+              </span>
+              <span className="text-[10px] text-amber-300/80 underline-offset-2 hover:underline">
+                Monitor
+              </span>
+            </button>
           </div>
         ) : null}
 

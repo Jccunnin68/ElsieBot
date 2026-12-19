@@ -2,13 +2,16 @@
 
 import requests
 
+from handlers.thinking_monitor import infer_engine_key, thinking_monitor
+
 
 class LocalGemma:
     """Calls a single Ollama server that hosts one Gemma model."""
 
-    def __init__(self, base_url: str, model: str):
+    def __init__(self, base_url: str, model: str, engine_key: str = None):
         self.base_url = (base_url or "").rstrip("/")
         self.model = model or ""
+        self.engine_key = engine_key or infer_engine_key(self.base_url)
 
     @property
     def configured(self) -> bool:
@@ -43,10 +46,13 @@ class LocalGemma:
         if json_mode:
             payload["format"] = "json"
 
-        response = requests.post(
-            f"{self.base_url}/api/generate",
-            json=payload,
-            timeout=300,
-        )
-        response.raise_for_status()
-        return (response.json().get("response") or "").strip()
+        with thinking_monitor.track_llm_call(
+            self.engine_key, self.model, self.base_url, len(prompt or "")
+        ):
+            response = requests.post(
+                f"{self.base_url}/api/generate",
+                json=payload,
+                timeout=300,
+            )
+            response.raise_for_status()
+            return (response.json().get("response") or "").strip()

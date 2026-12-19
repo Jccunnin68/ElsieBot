@@ -14,6 +14,7 @@ import requests
 
 import config
 from handlers.ai_coordinator.response_coordinator import coordinate_response
+from handlers.thinking_monitor import thinking_monitor
 
 # Check if cleanup flag is set
 CLEANUP_ON_STARTUP = os.getenv("CLEANUP_DATABASE", "false").lower() == "true"
@@ -114,7 +115,7 @@ async def read_root():
     return FileResponse('static/index.html')
 
 @app.post("/process")
-async def process_message(message: ChatMessage):
+def process_message(message: ChatMessage):
     """Process a message and return a response."""
     try:
         print(f"\n📥 RECEIVED MESSAGE:")
@@ -155,11 +156,12 @@ async def process_message(message: ChatMessage):
         
         # Process message through strategy engine
         try:
-            response_text = coordinate_response(
-                message.message,
-                message.conversation_history,
-                channel_context
-            )
+            with thinking_monitor.track_request(message.message, channel_context):
+                response_text = coordinate_response(
+                    message.message,
+                    message.conversation_history,
+                    channel_context
+                )
             print(f"   ✅ Response generated: {response_text}")
 
             # Construct the response in the format Go expects
@@ -202,14 +204,14 @@ def _check_database() -> str:
 
 
 @app.get("/health")
-async def health_check():
+def health_check():
     """Health check endpoint"""
     return {"status": "healthy", "service": "elsie-ai-agent", "database": _check_database()}
 
 
 @app.get("/status")
-async def system_status():
-    """Detailed status for the local chat frontend (DB, Gemma engines, roleplay state)."""
+def system_status():
+    """Detailed status for the local chat frontend (DB, Gemma engines, roleplay state, thinking monitor)."""
     db_status = _check_database()
 
     with ThreadPoolExecutor(max_workers=len(ENGINE_SPECS)) as pool:
@@ -245,11 +247,25 @@ async def system_status():
         "database": db_status,
         "engines": engines,
         "roleplay": roleplay,
+        "thinking": thinking_monitor.get_snapshot(),
     }
 
 
+@app.get("/diagnostics/thinking")
+def thinking_diagnostics():
+    """Live snapshot of Elsie's thinking pipeline and active LLM calls."""
+    return thinking_monitor.get_snapshot()
+
+
+@app.post("/diagnostics/thinking/clear")
+def clear_thinking_diagnostics():
+    """Clear recent completed thinking traces."""
+    thinking_monitor.clear_recent()
+    return {"status": "success"}
+
+
 @app.get("/menu")
-async def drink_menu():
+def drink_menu():
     """Return Elsie's galactic drink menu."""
     from handlers.service_container import get_drink_service
     drink_service = get_drink_service()
@@ -264,7 +280,7 @@ async def drink_menu():
     }
 
 @app.post("/cleanup")
-async def manual_cleanup():
+def manual_cleanup():
     """Manual cleanup endpoint for testing"""
     try:
         return {"status": "success", "message": "Manual cleanup completed"}
@@ -272,7 +288,7 @@ async def manual_cleanup():
         return {"status": "error", "message": str(e)}
 
 @app.get("/debug/roleplay")
-async def debug_roleplay_state():
+def debug_roleplay_state():
     """Debug endpoint to check current roleplay state"""
     try:
         from handlers.service_container import get_roleplay_state
@@ -290,7 +306,7 @@ async def debug_roleplay_state():
         return {"status": "error", "message": str(e)}
 
 @app.post("/debug/roleplay/reset")
-async def reset_roleplay_state():
+def reset_roleplay_state():
     """Debug endpoint to force reset roleplay state"""
     try:
         from handlers.service_container import get_roleplay_state

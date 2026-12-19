@@ -9,6 +9,7 @@ from typing import List, Dict
 
 from .response_decision import ResponseDecision
 from handlers.ai_wisdom.roleplay_context_builder import get_enhanced_roleplay_context
+from handlers.thinking_monitor import thinking_monitor
 
 def handle_roleplay_message(user_message: str, conversation_history: List[Dict], channel_context: Dict = None) -> ResponseDecision:
     """
@@ -37,7 +38,8 @@ def handle_roleplay_message(user_message: str, conversation_history: List[Dict],
 
     # 2. Delegate to the AttentionEngine for all other roleplay messages
     attention_engine = get_attention_engine()
-    decision = attention_engine.determine_response_strategy(user_message, conversation_history, rp_state)
+    with thinking_monitor.stage("roleplay_attention"):
+        decision = attention_engine.determine_response_strategy(user_message, conversation_history, rp_state)
 
     # 3. If a response is needed, build the necessary context
     if decision.needs_ai_generation:
@@ -57,7 +59,8 @@ def handle_roleplay_message(user_message: str, conversation_history: List[Dict],
                 else:
                     formatted_history.append(str(msg))
         
-        context_prompt = get_enhanced_roleplay_context(user_message, formatted_history, decision.strategy)
+        with thinking_monitor.stage("roleplay_context_build", decision.strategy.get("approach")):
+            context_prompt = get_enhanced_roleplay_context(user_message, formatted_history, decision.strategy)
         decision.pre_generated_response = context_prompt
 
     return decision

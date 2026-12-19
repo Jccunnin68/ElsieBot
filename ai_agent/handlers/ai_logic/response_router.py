@@ -11,6 +11,7 @@ from typing import Optional, Dict, Any
 
 # Import services from service container
 from ..service_container import get_roleplay_state, get_context_analysis_service
+from handlers.thinking_monitor import thinking_monitor
 
 
 def route_message(
@@ -87,7 +88,8 @@ def _handle_roleplay_message_properly(user_message: str, conversation_history: l
         # Otherwise, generate AI response
         from ..service_container import get_ai_engine
         ai_engine = get_ai_engine()
-        return ai_engine.generate_response_with_decision(decision, user_message, conversation_history)
+        with thinking_monitor.stage("generate_roleplay_reply", decision.strategy.get("approach")):
+            return ai_engine.generate_response_with_decision(decision, user_message, conversation_history)
             
     except Exception as e:
         print(f"Error in proper roleplay handler: {e}")
@@ -155,11 +157,12 @@ def handle_standard_message(user_message: str, conversation_history: Optional[li
         
         # Always use AI engine - no mocking responses
         ai_engine = get_ai_engine()
-        if hasattr(ai_engine, 'generate_ai_response'):
-            return ai_engine.generate_ai_response(user_message, strategy, history)
-        else:
-            # Fallback if method name is different
-            return ai_engine.generate_response_with_strategy(user_message, strategy, history)
+        with thinking_monitor.stage("generate_standard_reply", context_info.get("type")):
+            if hasattr(ai_engine, 'generate_ai_response'):
+                return ai_engine.generate_ai_response(user_message, strategy, history)
+            else:
+                # Fallback if method name is different
+                return ai_engine.generate_response_with_strategy(user_message, strategy, history)
         
     except Exception as e:
         print(f"Error in standard handler: {e}")

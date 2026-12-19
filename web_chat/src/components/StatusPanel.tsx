@@ -2,12 +2,14 @@ import {
   Activity,
   Cpu,
   Database,
+  Loader2,
   RefreshCw,
   RotateCcw,
   Sparkles,
   Users,
 } from 'lucide-react'
 
+import { ThinkingMonitor } from '@/components/ThinkingMonitor'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { ScrollArea } from '@/components/ui/scroll-area'
@@ -19,7 +21,7 @@ import {
   SheetHeader,
   SheetTitle,
 } from '@/components/ui/sheet'
-import type { AgentStatus } from '@/types/chat'
+import type { AgentStatus, ClientPendingRequest } from '@/types/chat'
 
 interface StatusPanelProps {
   open: boolean
@@ -27,9 +29,13 @@ interface StatusPanelProps {
   status: AgentStatus | null
   loading: boolean
   error: string | null
+  lastPollMs: number | null
+  pendingRequests: ClientPendingRequest[]
   resettingRoleplay: boolean
   onRefresh: () => void
   onResetRoleplay: () => void
+  onCancelPending: (channelId: string) => void
+  onClearThinking: () => void
 }
 
 export function StatusPanel({
@@ -38,11 +44,16 @@ export function StatusPanel({
   status,
   loading,
   error,
+  lastPollMs,
+  pendingRequests,
   resettingRoleplay,
   onRefresh,
   onResetRoleplay,
+  onCancelPending,
+  onClearThinking,
 }: StatusPanelProps) {
   const rp = status?.roleplay
+  const busyEngines = status?.thinking?.busy_engines ?? {}
 
   return (
     <Sheet open={open} onOpenChange={onOpenChange}>
@@ -59,13 +70,24 @@ export function StatusPanel({
             </Button>
           </div>
           <SheetDescription>
-            Live health for the FastAPI brain, PostgreSQL knowledge base, local Gemma containers,
-            and roleplay state.
+            Live thinking monitor, frontend gridlock detection, FastAPI health, PostgreSQL archive,
+            and local Gemma engines.
           </SheetDescription>
         </SheetHeader>
 
         <ScrollArea className="flex-1 px-4 pb-6">
           <div className="space-y-5 pt-2">
+            <ThinkingMonitor
+              thinking={status?.thinking}
+              pendingRequests={pendingRequests}
+              statusError={error}
+              lastPollMs={lastPollMs}
+              onCancelPending={onCancelPending}
+              onClearHistory={onClearThinking}
+            />
+
+            <Separator />
+
             <section className="space-y-2.5">
               <h3 className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
                 Core Services
@@ -143,39 +165,53 @@ export function StatusPanel({
 
               {status?.engines.length ? (
                 <div className="grid gap-2">
-                  {status.engines.map((engine) => (
-                    <div
-                      key={engine.key}
-                      className="flex items-center justify-between rounded-lg border border-border/70 bg-secondary/30 px-3 py-2"
-                    >
-                      <div className="min-w-0">
-                        <div className="flex items-center gap-2 text-sm font-medium">
-                          <Cpu className="size-3.5 text-muted-foreground" />
-                          <span>{engine.label}</span>
-                          <span className="font-mono text-xs text-muted-foreground">
-                            {engine.model}
-                          </span>
-                        </div>
-                        <div className="truncate font-mono text-[11px] text-muted-foreground">
-                          {engine.url}
-                        </div>
-                      </div>
-                      <span
-                        className={`ml-2 inline-flex shrink-0 items-center gap-1.5 rounded-full px-2 py-0.5 text-[11px] font-medium ${
-                          engine.online
-                            ? 'bg-emerald-500/15 text-emerald-300 ring-1 ring-emerald-500/30'
-                            : 'bg-zinc-500/15 text-zinc-400 ring-1 ring-zinc-500/30'
+                  {status.engines.map((engine) => {
+                    const busy = busyEngines[engine.key]
+                    return (
+                      <div
+                        key={engine.key}
+                        className={`flex items-center justify-between rounded-lg border px-3 py-2 ${
+                          busy
+                            ? 'border-amber-400/45 bg-amber-500/10'
+                            : 'border-border/70 bg-secondary/30'
                         }`}
                       >
-                        <span
-                          className={`size-1.5 rounded-full ${
-                            engine.online ? 'bg-emerald-400' : 'bg-zinc-500'
-                          }`}
-                        />
-                        {engine.online ? 'Online' : 'Offline'}
-                      </span>
-                    </div>
-                  ))}
+                        <div className="min-w-0">
+                          <div className="flex items-center gap-2 text-sm font-medium">
+                            <Cpu className="size-3.5 text-muted-foreground" />
+                            <span>{engine.label}</span>
+                            <span className="font-mono text-xs text-muted-foreground">
+                              {engine.model}
+                            </span>
+                          </div>
+                          <div className="truncate font-mono text-[11px] text-muted-foreground">
+                            {engine.url}
+                          </div>
+                        </div>
+                        {busy ? (
+                          <span className="ml-2 inline-flex shrink-0 items-center gap-1.5 rounded-full bg-amber-500/20 px-2 py-0.5 font-mono text-[11px] font-medium text-amber-200 ring-1 ring-amber-400/40">
+                            <Loader2 className="size-3 animate-spin" />
+                            {(busy.elapsed_ms / 1000).toFixed(1)}s
+                          </span>
+                        ) : (
+                          <span
+                            className={`ml-2 inline-flex shrink-0 items-center gap-1.5 rounded-full px-2 py-0.5 text-[11px] font-medium ${
+                              engine.online
+                                ? 'bg-emerald-500/15 text-emerald-300 ring-1 ring-emerald-500/30'
+                                : 'bg-zinc-500/15 text-zinc-400 ring-1 ring-zinc-500/30'
+                            }`}
+                          >
+                            <span
+                              className={`size-1.5 rounded-full ${
+                                engine.online ? 'bg-emerald-400' : 'bg-zinc-500'
+                              }`}
+                            />
+                            {engine.online ? 'Online' : 'Offline'}
+                          </span>
+                        )}
+                      </div>
+                    )
+                  })}
                 </div>
               ) : (
                 <p className="text-xs text-muted-foreground">

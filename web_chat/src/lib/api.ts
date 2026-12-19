@@ -13,6 +13,7 @@ export interface SendChatMessageParams {
   channel: Channel
   profile: UserProfile
   history: ChatMessage[]
+  signal?: AbortSignal
 }
 
 export interface ProcessMessageResponse {
@@ -51,6 +52,7 @@ export async function sendChatMessage({
   channel,
   profile,
   history,
+  signal,
 }: SendChatMessageParams): Promise<ProcessMessageResponse> {
   const conversation_history = history
     .filter((msg) => msg.role === 'user' || msg.role === 'assistant')
@@ -63,6 +65,7 @@ export async function sendChatMessage({
 
   return requestJson<ProcessMessageResponse>('/process', {
     method: 'POST',
+    signal,
     body: JSON.stringify({
       message,
       context: {
@@ -81,7 +84,17 @@ export async function sendChatMessage({
 }
 
 export async function fetchAgentStatus(): Promise<AgentStatus> {
-  return requestJson<AgentStatus>('/status')
+  const signal =
+    typeof AbortSignal !== 'undefined' && typeof AbortSignal.timeout === 'function'
+      ? AbortSignal.timeout(4000)
+      : undefined
+  return requestJson<AgentStatus>('/status', { signal })
+}
+
+export async function clearThinkingHistory(): Promise<{ status: string }> {
+  return requestJson('/diagnostics/thinking/clear', {
+    method: 'POST',
+  })
 }
 
 export async function fetchDrinkMenu(): Promise<MenuResponse> {

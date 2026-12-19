@@ -16,6 +16,8 @@ interface ChatHeaderProps {
   channel: Channel
   messageCount: number
   roleplay?: RoleplayState
+  isThinking: boolean
+  isStalled: boolean
   resettingRoleplay: boolean
   onOpenMobileNav: () => void
   onOpenStatus: () => void
@@ -27,6 +29,8 @@ export function ChatHeader({
   channel,
   messageCount,
   roleplay,
+  isThinking,
+  isStalled,
   resettingRoleplay,
   onOpenMobileNav,
   onOpenStatus,
@@ -110,9 +114,30 @@ export function ChatHeader({
           </Button>
         ) : null}
 
-        <Button size="sm" variant="outline" onClick={onOpenStatus}>
-          <Activity className="size-3.5 sm:mr-1.5 text-sky-400" />
-          <span className="hidden sm:inline">Diagnostics</span>
+        <Button
+          size="sm"
+          variant="outline"
+          onClick={onOpenStatus}
+          className={
+            isStalled
+              ? 'border-rose-400/50 bg-rose-500/10 text-rose-200 hover:bg-rose-500/20'
+              : isThinking
+                ? 'border-amber-400/50 bg-amber-500/10 text-amber-200 hover:bg-amber-500/20'
+                : undefined
+          }
+        >
+          <Activity
+            className={`size-3.5 sm:mr-1.5 ${
+              isStalled
+                ? 'animate-pulse text-rose-400'
+                : isThinking
+                  ? 'animate-pulse text-amber-400'
+                  : 'text-sky-400'
+            }`}
+          />
+          <span className="hidden sm:inline">
+            {isStalled ? 'Stalled' : isThinking ? 'Thinking...' : 'Diagnostics'}
+          </span>
         </Button>
       </div>
     </header>
