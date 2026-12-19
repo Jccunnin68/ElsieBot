@@ -64,12 +64,13 @@ async def lifespan(app: FastAPI):
     register_default_services()
     print("✅ Service container initialized with dependency injection")
     
-    # Check database connection by performing a lightweight query
+    # Check database connection and ensure character memory schema
     try:
-        from handlers.service_container import get_db_controller
+        from handlers.service_container import get_db_controller, get_character_memory_service
         db = get_db_controller()
         db.get_all_categories()
-        print("✅ Database connection successful.")
+        get_character_memory_service().ensure_schema()
+        print("✅ Database connection & character memory tables ready.")
     except Exception as e:
         print(f"⚠️  Database connection issues detected: {e}")
     
@@ -142,7 +143,8 @@ def process_message(message: ChatMessage):
                     'is_thread': message.context.get('is_thread', False),
                     'guild_id': message.context.get('guild_id'),
                     'user_id': message.context.get('user_id'),
-                    'username': message.context.get('username')
+                    'username': message.context.get('username'),
+                    'speaker': message.context.get('speaker') or message.context.get('character_name'),
                 }
                 print(f"   📍 Channel Context: {channel_context}")
             except Exception as e:
@@ -241,14 +243,56 @@ def system_status():
     except Exception:
         pass
 
+    memory_stats = {}
+    try:
+        from handlers.service_container import get_character_memory_service
+        memory_stats = get_character_memory_service().get_stats()
+    except Exception:
+        pass
+
     return {
         "status": "healthy",
         "service": "elsie-ai-agent",
         "database": db_status,
         "engines": engines,
         "roleplay": roleplay,
+        "memory": memory_stats,
         "thinking": thinking_monitor.get_snapshot(),
     }
+
+
+@app.get("/memory/characters")
+def list_character_memories():
+    """List all characters Elsie has persistent memories and demeanor for."""
+    from fastapi.encoders import jsonable_encoder
+    from handlers.service_container import get_character_memory_service
+    service = get_character_memory_service()
+    return JSONResponse(content=jsonable_encoder({
+        "status": "success",
+        "stats": service.get_stats(),
+        "characters": service.store.list_characters(limit=100),
+    }))
+
+
+@app.get("/memory/characters/{character_name}")
+def get_character_memory(character_name: str):
+    """Inspect Elsie's full profile, memory nodes, and interaction logs for one character."""
+    from fastapi.encoders import jsonable_encoder
+    from handlers.service_container import get_character_memory_service
+    profile = get_character_memory_service().store.get_character_profile(
+        character_name, node_limit=30, log_limit=20
+    )
+    if not profile:
+        raise HTTPException(status_code=404, detail=f"No memory record found for '{character_name}'")
+    return JSONResponse(content=jsonable_encoder({"status": "success", "character": profile}))
+
+
+@app.delete("/memory/characters/{character_name}")
+def delete_character_memory(character_name: str):
+    """Delete a character's persistent memory and logs."""
+    from handlers.service_container import get_character_memory_service
+    deleted = get_character_memory_service().store.delete_character(character_name)
+    return {"status": "success", "deleted": deleted, "character": character_name}
 
 
 @app.get("/diagnostics/thinking")

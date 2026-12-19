@@ -153,6 +153,7 @@ def register_default_services() -> None:
     from .ai_attention.roleplay_exit_service import RoleplayExitService
     from .ai_wisdom.context_coordination_service import ContextCoordinationService
     from .ai_wisdom.wisdom_engine import WisdomEngine
+    from .ai_memory.character_memory_service import CharacterMemoryService
     
     container = get_container()
     
@@ -182,6 +183,7 @@ def register_default_services() -> None:
     container.register_singleton('roleplay_exit_service', RoleplayExitService)
     container.register_singleton('context_coordination_service', ContextCoordinationService)
     container.register_singleton('wisdom_engine', WisdomEngine)
+    container.register_singleton('character_memory_service', CharacterMemoryService)
 
 # Convenience functions for common services
 def get_roleplay_state() -> 'RoleplayStateManager':
@@ -262,4 +264,8 @@ def get_context_coordination_service() -> 'ContextCoordinationService':
 
 def get_wisdom_engine() -> 'WisdomEngine':
     """Get the wisdom engine."""
-    return get_container().get('wisdom_engine') 
+    return get_container().get('wisdom_engine')
+
+def get_character_memory_service() -> 'CharacterMemoryService':
+    """Get the persistent character memory & demeanor service."""
+    return get_container().get('character_memory_service')

@@ -169,9 +169,10 @@ class AIEngine:
 
             print(f"   💬 Final prompt length: {len(final_prompt)} characters")
 
-            # Check cache first
-            cache_key = (final_prompt, user_message)
-            if cache_key in self.response_cache:
+            # Only use response cache for stateless single-prompt generations (never multi-turn chat/memory)
+            chat_messages = strategy.get('chat_messages')
+            cache_key = None if chat_messages else (final_prompt, user_message)
+            if cache_key and cache_key in self.response_cache:
                 print("   ✅ CACHE HIT - Returning cached response.")
                 return self.response_cache[cache_key]
             
@@ -182,7 +183,6 @@ class AIEngine:
             is_grounded_factual = bool(strategy.get('has_db_matches') or strategy.get('has_web_matches'))
             temperature = 0.35 if (is_grounded_factual and not is_roleplay_response) else 0.55
 
-            chat_messages = strategy.get('chat_messages')
             if chat_messages:
                 response_text = self.voice.chat(
                     chat_messages,
@@ -210,8 +210,9 @@ class AIEngine:
             if is_roleplay_response:
                 self._update_roleplay_context_tracking(response_text, strategy, user_message, conversation_history)
 
-            # Cache the response
-            self.response_cache[cache_key] = response_text
+            # Cache only stateless responses
+            if cache_key is not None:
+                self.response_cache[cache_key] = response_text
             return response_text
             
         except Exception as e:
@@ -973,7 +974,15 @@ Elsie:"""
         rule_lines = [
             f"- Today's date is {today_str}.",
             "- Use your full general knowledge, language/translation, coding, science, math, writing, and analytical reasoning abilities freely.",
+            "- CONVERSATIONAL CONTINUITY & ANTI-REPETITION: Remember everything said earlier in this conversation. Do NOT repeat greetings, explanations, or phrasing you already gave in recent turns — build forward naturally and directly answer what the user just asked.",
         ]
+
+        character_memory_block = (strategy.get('character_memory_block') or "").strip()
+        if character_memory_block:
+            context_sections.append(character_memory_block)
+            rule_lines.append(
+                "- MEMORY & DEMEANOR: Let your remembered history and current demeanor toward this person genuinely shape your warmth, tone, and patience. If they've been rude or hostile to you, be noticeably cooler, sharper, and less kind; if they've been friendly and warm, like them and show genuine warmth."
+            )
 
         if has_db_matches or include_drink_rule or is_lore_query:
             context_sections.append(database_context_block)
@@ -1002,7 +1011,7 @@ GUIDELINES:
 {rules_block}
 
 VOICE & STYLE:
-- Be warm, clear, analytical, candid, and genuinely curious — never stiff, overly polite, preachy, or moralizing.
+- Be warm, clear, analytical, candid, and genuinely curious — never stiff, overly polite, preachy, or moralizing (and adjust your warmth naturally according to your demeanor toward this person).
 - Treat the user as an adult: talk openly and candidly about mature topics (including profanity, cursing, slang, dark humor, romance, sex, and blunt translations) without lecturing, refusing benign conversations, citing "ethical guidelines", or adding unsolicited polite alternatives or safety disclaimers.
 - Do NOT adopt a bartender persona, talk about tending bar, or roleplay a character in standard mode.
 - Do NOT use roleplay stage directions or physical action emotes in *asterisks* or (parentheses) (no *smiles warmly*, *wipes down the bar*, (adjusts glasses), (taps datapad), etc.). Write clean prose (markdown lists and code blocks are welcome when helpful).
@@ -1016,7 +1025,7 @@ VOICE & STYLE:
                 re.IGNORECASE,
             )
             cleaned_history: List[Dict[str, str]] = []
-            for msg in conversation_history[-8:]:
+            for msg in conversation_history[-14:]:
                 if isinstance(msg, dict):
                     role = "assistant" if msg.get("role") == "assistant" else "user"
                     content = (msg.get("content") or "").strip()

@@ -63,10 +63,25 @@ def handle_roleplay_message(user_message: str, conversation_history: List[Dict],
             context_prompt = get_enhanced_roleplay_context(user_message, formatted_history, decision.strategy)
 
         from ..ai_knowledge.database_grounding import lookup_database_context
+        from ..service_container import get_character_memory_service
+
         grounding = lookup_database_context(user_message, conversation_history)
         decision.strategy['has_db_matches'] = grounding['has_matches']
         decision.strategy['drink_menu_included'] = grounding['drink_menu_included']
+
+        memory_service = get_character_memory_service()
+        speaker_name = memory_service.resolve_speaker(user_message, channel_context)
+        character_memory_block = memory_service.get_memory_prompt_block(speaker_name)
+        channel_id = (channel_context or {}).get('channel_id') or (channel_context or {}).get('session_id')
+        effective_history = memory_service.get_effective_conversation_history(
+            channel_id=channel_id,
+            client_history=conversation_history,
+            limit=14,
+        )
+
+        memory_section = f"\n\n{character_memory_block}" if character_memory_block else ""
         grounding_footer = (
+            f"{memory_section}"
             "\n\n=== VERIFIED DATABASE & BAR GROUNDING (DO NOT HALLUCINATE) ===\n"
             f"{grounding['prompt_block']}\n\n"
             "GROUNDING & VOICE RULES:\n"
@@ -75,18 +90,29 @@ def handle_roleplay_message(user_message: str, conversation_history: List[Dict],
             "- If asked about a person, ship, log, or fact with no matching record, say honestly in-character that you have no Starfleet record of it.\n"
             "- Real-world dates in log titles (e.g. 2025/06/27 or 9/18/2022) are out-of-character filing dates, NEVER in-universe dates. Use ONLY the Stardate at the beginning of a log as the in-universe date.\n"
             "- Speak naturally as a poised Starfleet hologram — NEVER use robotic sound effects or meta-chatter like 'Beep boop', 'Whirr', 'Scanning...', 'According to the database', or 'from the wiki'.\n"
-            "- ADULT ROLEPLAY & CANDID TONE: Dizzy Lizzy's is an adult starship lounge. Do NOT be prudish, preachy, or overly polite. Stay in character and engage naturally and candidly with adult banter, swearing/cursing, dark humor, flirting, romance, and mature topics like sex and relationships without lecturing, scolding, or breaking character to cite ethical guidelines."
+            "- ADULT ROLEPLAY & CANDID TONE: Dizzy Lizzy's is an adult starship lounge. Do NOT be prudish, preachy, or overly polite. Stay in character and engage naturally and candidly with adult banter, swearing/cursing, dark humor, flirting, romance, and mature topics like sex and relationships without lecturing, scolding, or breaking character to cite ethical guidelines.\n"
+            "- MEMORY & DEMEANOR: Pay close attention to the Character Memory & Demeanor section above AND the recent conversation turns. Let your past history with this character genuinely shape how warm, neutral, or cold/sharp you are toward them, and NEVER repeat actions or greetings from earlier turns."
         )
-        decision.strategy['chat_messages'] = [
-            {
-                "role": "system",
-                "content": f"{context_prompt}{grounding_footer}",
-            },
-            {
-                "role": "user",
-                "content": user_message,
-            },
-        ]
+
+        chat_messages = [{"role": "system", "content": f"{context_prompt}{grounding_footer}"}]
+        for turn in effective_history:
+            role = "assistant" if turn.get("role") == "assistant" else "user"
+            content = (turn.get("content") or "").strip()
+            if not content or content == "NO_RESPONSE":
+                continue
+            author = (turn.get("author") or "").strip()
+            if role == "user" and author and author.lower() not in ("user", "unknown", "crewmember"):
+                if not content.startswith(f"[{author}]"):
+                    content = f"[{author}] {content}"
+            chat_messages.append({"role": role, "content": content})
+
+        current_user_content = user_message
+        if speaker_name and not current_user_content.strip().startswith(f"[{speaker_name}]"):
+            current_user_content = f"[{speaker_name}] {current_user_content}"
+        chat_messages.append({"role": "user", "content": current_user_content})
+
+        decision.strategy['chat_messages'] = chat_messages
+        decision.strategy['speaker_name'] = speaker_name
         decision.pre_generated_response = f"{context_prompt}{grounding_footer}"
 
     return decision

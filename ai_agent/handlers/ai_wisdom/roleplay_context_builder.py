@@ -107,16 +107,16 @@ class RoleplayContextBuilder:
             
             context_parts.append(f"Location: {current_location}")
             
-            # 2. Critical formatting instructions
-            context_parts.append("\n=== RESPONSE FORMATTING REQUIREMENTS ===")
-            context_parts.append("CRITICAL: Follow these formatting rules exactly:")
-            context_parts.append("1. Use third-person narration: 'Elsie smiles' not 'I smile'")
+            # 2. Critical formatting & continuity instructions
+            context_parts.append("\n=== RESPONSE FORMATTING & CONTINUITY REQUIREMENTS ===")
+            context_parts.append("CRITICAL: Follow these rules:")
+            context_parts.append("1. Use third-person narration for actions: 'Elsie leans on the counter' not 'I lean'")
             context_parts.append("2. Prefix ALL responses with [Elsie]")
-            context_parts.append("3. Put spoken dialogue in quotes: \"Hello there!\"")
-            context_parts.append("4. Put actions/emotes in asterisks: *smiles warmly*")
-            context_parts.append("5. Example: [Elsie] *looks up from cleaning a glass* \"Good evening! What can I get for you?\"")
-            context_parts.append("6. Location is Dizzy Lizzy's Bar (NOT Ten Forward)")
-            context_parts.append("7. Be concise and natural - avoid overly dramatic or verbose responses")
+            context_parts.append("3. Put spoken dialogue in quotes: \"Good evening.\"")
+            context_parts.append("4. Put physical actions/emotes in asterisks: *slides the glass across the counter*")
+            context_parts.append("5. Location is Dizzy Lizzy's Bar (NOT Ten Forward)")
+            context_parts.append("6. ANTI-REPETITION & CONTINUITY: Read the recent conversation turns carefully! NEVER repeat the same opening gesture (e.g., do NOT keep 'looking up from polishing/cleaning a glass'), NEVER greet someone again if you already greeted them, NEVER offer or pour a drink you already poured unless they ask for another, and ALWAYS directly answer any question they just asked (such as confirming your name or reacting to what they specifically said). Advance the conversation naturally.")
+            context_parts.append("7. Be concise, natural, and responsive to your current demeanor toward this character.")
             
             # 3. Strategy-based approach guidance
             context_parts.append(f"\n=== RESPONSE STRATEGY ===")
