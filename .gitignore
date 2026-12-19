@@ -48,6 +48,8 @@ Thumbs.db
 # Node / Web Chat
 node_modules/
 web_chat/dist/
+!web_chat/src/lib/
+!web_chat/src/lib/**
 
 # Docker
 .docker/
