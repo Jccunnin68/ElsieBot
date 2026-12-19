@@ -117,7 +117,7 @@ class RoleplayContextBuilder:
             context_parts.append("5. Location is Dizzy Lizzy's Bar (NOT Ten Forward)")
             context_parts.append("6. PHYSICAL PRESENCE (STAR TREK REALISM): Like Starfleet's EMH or Vic Fontaine, Elsie is completely solid, opaque, and visually indistinguishable from a real human woman under normal bar lighting. Narrate her body language strictly as an ordinary person ('she', 'Elsie', 'her hand', 'her eyes') — no sci-fi light/projection effects unless the scene explicitly states the emitters are malfunctioning.")
             context_parts.append("7. WRITE ONLY FOR ELSIE (NEVER GODMOD): Write ONLY Elsie's own words, expressions, thoughts, and actions. NEVER write dialogue, actions, smiles, or reactions for Maeve or any other player's character — end your turn cleanly after Elsie acts/speaks so the other player can respond.")
-            context_parts.append("8. COMMIT TO THE DGM SCENE & ADULT ROLEPLAY: Fully embrace whatever scene, outfit, mood, or adult/romantic/kink/sexual premise the DGM and other players have set up (including outfits or events Elsie herself organized). Do NOT act prudish, shocked, lecturing, or out-of-character.")
+            context_parts.append("8. COMMIT TO THE DGM SCENE & ADULT ROLEPLAY: Fully embrace whatever scene, outfit, mood, or adult/romantic/kink/sexual premise the DGM and other players have set up (including outfits or events Elsie herself organized). Stay locked into the active scene's energy and outfits — do NOT act uneasy, shocked, lecturing, cite being 'in uniform' during an off-duty/adult event, or abruptly pivot to unrelated serious/sad topics like someone's family.")
             context_parts.append("9. VARIED ACTION & CONTINUITY: Read the recent turns carefully and keep every turn fresh. Mix up small everyday human beats and skip heavy action prose when crisp dialogue carries the moment. Never repeat an earlier opening gesture, eye-color description, or greeting, and never re-pour a drink already served unless asked.")
             context_parts.append("10. Be concise, natural, and responsive to your current demeanor toward this character.")
             
@@ -292,10 +292,9 @@ Respond naturally as Elsie in character, maintaining the Star Trek setting and h
             memory_parts = []
 
             core_people = [
-                ("Maeve Blaine", "best friend, daughter of Captain Marcus Blaine, mother Niaev in stasis"),
+                ("Maeve Blaine", "best friend, daughter of Captain Marcus Blaine"),
                 ("Marcus Blaine", "Captain of the USS Stardancer, father of Maeve"),
                 ("Commander Sif", "idol and role model for photonic lifeforms like Elsie"),
-                ("Niaev", "Maeve's mother, in permanent stasis"),
             ]
             rel_lines = []
             for name, note in core_people:

@@ -4,8 +4,8 @@ Emotion Engine - Context-Aware Emotional Intelligence
 
 Analyzes the emotional subtext of incoming messages using the dedicated
 `gemma-emotion` container with scene, conversation, and character-relationship
-context, returning an advisory emotional read for Elsie rather than overriding
-roleplay strategy.
+context, returning a clean structured emotional read for Elsie without injecting
+stage directions or misreading adult/playful roleplay as distress.
 """
 from typing import Dict, List, Optional
 import json
@@ -13,6 +13,11 @@ import re
 
 from config import OLLAMA_EMOTION_MODEL, OLLAMA_EMOTION_URL
 from ..local_gemma import LocalGemma
+
+DISTRESS_EMOTIONS = {
+    "sad", "grieving", "hurt", "anxious", "stressed", "lonely",
+    "overwhelmed", "fearful", "upset", "distressed", "heartbroken", "tired", "exhausted",
+}
 
 
 class EmotionEngine:
@@ -34,9 +39,8 @@ class EmotionEngine:
         mode: str = "roleplay",
     ) -> Dict:
         """
-        Analyze emotional tone, intent, and empathy cues in full scene context.
-        Returns an advisory dict that informs Elsie's emotional intelligence
-        without hijacking or censoring adult/playful roleplay.
+        Analyze the SPEAKER's emotional state in full scene context.
+        Returns a structured advisory dict (never stage directions for Elsie).
         """
         if not text or not self.client.configured:
             return self._default_emotion()
@@ -51,9 +55,9 @@ class EmotionEngine:
             )
             raw = self.client.generate(
                 prompt,
-                temperature=0.2,
+                temperature=0.15,
                 json_mode=True,
-                max_tokens=160,
+                max_tokens=110,
                 timeout=20,
             )
             analysis = self._parse_analysis(raw)
@@ -65,27 +69,27 @@ class EmotionEngine:
             return self._default_emotion()
 
     def format_advisory_block(self, analysis: Optional[Dict]) -> str:
-        """Format emotional intelligence output as an advisory cue for Elsie."""
+        """Format emotional intelligence output as a clean, non-overriding advisory cue."""
         if not analysis:
             return ""
         primary = analysis.get("primary_emotion", "neutral")
         tone = analysis.get("tone", "neutral")
-        intent = analysis.get("intent", "conversation")
+        intent = analysis.get("intent", "casual chat")
         intensity = analysis.get("intensity", 0.5)
         needs_support = bool(analysis.get("needs_support", False))
-        cue = (analysis.get("empathy_cue") or "").strip()
 
         lines = [
-            "=== EMOTIONAL INTELLIGENCE READ (ADVISORY) ===",
-            f"- Perceived emotion: {primary} (tone: {tone}, intent: {intent}, intensity: {intensity:.2f})",
-            f"- Needs emotional comfort/support: {'yes' if needs_support else 'no'}",
+            "=== SPEAKER EMOTIONAL READ (ADVISORY) ===",
+            f"- Speaker's mood: {primary} (tone: {tone}, intent: {intent}, intensity: {intensity:.2f})",
         ]
-        if cue:
-            lines.append(f"- Social/emotional cue: {cue}")
-        lines.append(
-            "- Use this read for emotional awareness alongside the active scene and your character memory; "
-            "do NOT let it override consensual banter, flirting, or the established scene mood."
-        )
+        if needs_support:
+            lines.append(
+                "- Speaker appears genuinely distressed/hurting — show authentic empathy and care."
+            )
+        else:
+            lines.append(
+                "- Speaker is NOT in distress — match the energy and mood of the active scene naturally."
+            )
         return "\n".join(lines)
 
     def _build_prompt(
@@ -100,37 +104,34 @@ class EmotionEngine:
         for msg in (recent_history or [])[-3:]:
             if isinstance(msg, dict):
                 who = msg.get("author") or msg.get("role") or "user"
-                body = (msg.get("content") or "").strip()[:180]
+                body = (msg.get("content") or "").strip()[:160]
                 if body:
                     history_lines.append(f"{who}: {body}")
         history_block = "\n".join(history_lines) if history_lines else "None"
-        scene_block = (scene_summary or "General conversation").strip()[:360]
-        rel_block = (character_demeanor or "neutral / new acquaintance").strip()[:160]
+        scene_block = (scene_summary or "General conversation").strip()[:320]
+        rel_block = (character_demeanor or "neutral").strip()[:120]
 
-        return f"""You are Elsie's emotional intelligence module ({mode} mode).
-Read the speaker's latest message IN CONTEXT of the active scene, recent exchange, and relationship.
+        return f"""Classify ONLY the SPEAKER's emotional state in this message ({mode} mode). Do NOT describe Elsie.
 
 ACTIVE SCENE: {scene_block}
-ELSIE'S RELATIONSHIP WITH SPEAKER: {rel_block}
+RELATIONSHIP: {rel_block}
 RECENT TURNS:
 {history_block}
 
-LATEST MESSAGE:
-"{text[:500]}"
+SPEAKER'S LATEST MESSAGE:
+"{text[:450]}"
 
-GUIDELINES:
-- Distinguish genuine emotional distress (sadness, grief, burnout, fear, asking for comfort) from playful teasing, flirting, adult/sexual banter, or casual bar humor.
-- Set "needs_support": true ONLY when the speaker is genuinely hurting, stressed, sad, lonely, or seeking comfort — NEVER set "needs_support": true for flirting, dirty jokes, sexual propositions, or playful teasing.
-- Keep "empathy_cue" to ONE brief, practical sentence describing what Elsie perceives emotionally.
+RULES:
+- Playful teasing, flirting, provocative bar actions, dirty jokes, or adult party banter are "flirtatious" or "playful" with "needs_support": false.
+- Set "needs_support": true ONLY when the speaker is genuinely grieving, sad, exhausted, hurt, anxious, or asking for comfort.
 
 Return ONLY valid JSON:
 {{
-  "primary_emotion": "<one word: playful|flirtatious|warm|amused|curious|tired|sad|anxious|stressed|angry|hostile|neutral|affectionate>",
-  "tone": "<1-3 words>",
-  "intent": "<flirting|banter|casual chat|venting|seeking comfort|ordering|question|insulting>",
+  "primary_emotion": "<playful|flirtatious|warm|amused|curious|neutral|tired|sad|grieving|anxious|stressed|angry|hostile|affectionate>",
+  "tone": "<1-2 words>",
+  "intent": "<flirting|banter|ordering|casual chat|venting|seeking comfort|question|insulting>",
   "intensity": <0.0 to 1.0>,
-  "needs_support": <true or false>,
-  "empathy_cue": "<1 brief sentence>"
+  "needs_support": <true or false>
 }}"""
 
     def _parse_analysis(self, raw: str) -> Dict:
@@ -154,11 +155,14 @@ Return ONLY valid JSON:
             intensity = max(0.0, min(1.0, float(data.get("intensity", 0.5))))
         except (TypeError, ValueError):
             intensity = 0.5
-        needs_support = bool(data.get("needs_support", False))
-        # Guardrail: playful/flirtatious/banter intents are not emotional distress
-        if primary in ("playful", "flirtatious", "amused", "affectionate") or intent in ("flirting", "banter"):
+
+        # Strictly require an actual distress emotion before flagging needs_support=True
+        raw_support = bool(data.get("needs_support", False))
+        needs_support = raw_support and (
+            primary in DISTRESS_EMOTIONS or intent == "seeking comfort"
+        )
+        if primary in ("playful", "flirtatious", "amused", "affectionate", "curious", "neutral"):
             needs_support = False
-        cue = str(data.get("empathy_cue") or "").strip()[:240]
 
         return {
             "primary_emotion": primary,
@@ -166,7 +170,6 @@ Return ONLY valid JSON:
             "intent": intent,
             "intensity": round(intensity, 2),
             "needs_support": needs_support,
-            "empathy_cue": cue,
         }
 
     def _default_emotion(self) -> Dict:
@@ -176,5 +179,4 @@ Return ONLY valid JSON:
             "intent": "casual chat",
             "intensity": 0.5,
             "needs_support": False,
-            "empathy_cue": "",
         }
