@@ -907,7 +907,7 @@ END OF CONTEXT
 {context_instruction}
 
 ROLEPLAY FORMATTING REQUIREMENTS:
-- Use third-person narration: 'Elsie smiles' not 'I smile'
+- STRICT THIRD-PERSON NARRATION ONLY: Outside spoken "dialogue quotes", narrate BOTH Elsie and every other character strictly in third person (by name or third-person pronouns) — NEVER use 'I'/'me'/'my' or 'you'/'your'/'yourself' in narration outside quotation marks.
 - Prefix ALL responses with [Elsie]
 - Put spoken dialogue in quotes: "Hello there!"
 - Put physical actions/emotes in asterisks: *sets a coaster down*

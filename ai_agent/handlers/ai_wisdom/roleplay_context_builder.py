@@ -110,7 +110,7 @@ class RoleplayContextBuilder:
             # 2. Critical formatting & continuity instructions
             context_parts.append("\n=== RESPONSE FORMATTING & CONTINUITY REQUIREMENTS ===")
             context_parts.append("CRITICAL: Follow these rules:")
-            context_parts.append("1. Use third-person narration for actions: 'Elsie leans on the counter' not 'I lean'")
+            context_parts.append("1. STRICT THIRD-PERSON NARRATION ONLY: All narration outside spoken quotation marks MUST be strictly third-person for BOTH Elsie AND every other character ('Elsie slides the drink toward Maeve', 'despite Maeve's words', 'leaving her table'). NEVER use first-person ('I', 'me', 'my') OR second-person ('you', 'your', 'yourself') anywhere in narration outside quotation marks — 'you'/'your' is ONLY allowed inside spoken \"dialogue quotes\".")
             context_parts.append("2. Prefix ALL responses with [Elsie]")
             context_parts.append("3. Put spoken dialogue in quotes: \"Good evening.\"")
             context_parts.append("4. Put physical actions/emotes in asterisks: *slides the glass across the counter*")
@@ -217,7 +217,7 @@ class RoleplayContextBuilder:
             safe_user_message = user_message.replace('\n', ' ').replace('\r', ' ')[:200]
             if len(user_message) > 200:
                 safe_user_message += "..."
-            context_parts.append(f"User Message: {safe_user_message}")
+            context_parts.append(f"Latest Turn: {safe_user_message}")
             
             # Build final prompt
             final_context = "\n".join(context_parts)
@@ -258,7 +258,7 @@ Location: Dizzy Lizzy's Bar
 
 === RESPONSE FORMATTING REQUIREMENTS ===
 CRITICAL: Follow these formatting rules exactly:
-1. Use third-person narration: 'Elsie smiles' not 'I smile'
+1. STRICT THIRD-PERSON NARRATION ONLY: Outside quotation marks, refer to BOTH Elsie and every other character strictly in third person (by name or third-person pronouns) — NEVER use 'I'/'me'/'my' or 'you'/'your'/'yourself' in narration outside spoken "dialogue quotes".
 2. Prefix ALL responses with [Elsie]
 3. Put spoken dialogue in quotes: "Hello there!"
 4. Put physical actions/emotes in asterisks: *sets a coaster on the bar*
@@ -585,7 +585,7 @@ def _build_fallback_roleplay_context(user_message: str, conversation_history: Li
     # Critical formatting instructions
     fallback_parts.append("\n=== RESPONSE FORMATTING REQUIREMENTS ===")
     fallback_parts.append("CRITICAL: Follow these formatting rules exactly:")
-    fallback_parts.append("1. Use third-person narration: 'Elsie smiles' not 'I smile'")
+    fallback_parts.append("1. STRICT THIRD-PERSON NARRATION ONLY: Outside quotation marks, refer to BOTH Elsie and every other character strictly in third person (by name or third-person pronouns) — NEVER use 'I'/'me'/'my' or 'you'/'your'/'yourself' in narration outside spoken dialogue quotes.")
     fallback_parts.append("2. Prefix ALL responses with [Elsie]")
     fallback_parts.append("3. Put spoken dialogue in quotes: \"Hello there!\"")
     fallback_parts.append("4. Put actions/emotes in asterisks: *smiles warmly*")

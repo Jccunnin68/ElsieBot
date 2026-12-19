@@ -106,6 +106,7 @@ def handle_roleplay_message(
 
         memory_section = f"\n\n{character_memory_block}" if character_memory_block else ""
         emotion_section = f"\n\n{emotion_advisory_block}" if emotion_advisory_block else ""
+        speaker_ref = speaker_name or "the other character"
         grounding_footer = (
             f"{memory_section}"
             f"{emotion_section}"
@@ -120,7 +121,8 @@ def handle_roleplay_message(
             "- STAR TREK PHYSICAL REALISM & VARIED EMOTES: Like Starfleet's EMH or Vic Fontaine, Elsie is solid, opaque, and looks completely like an ordinary flesh-and-blood woman in normal bar lighting. Narrate her physically as a regular person with fresh, varied, everyday bartender gestures each turn — no sci-fi light or projection effects unless an emitter failure is explicitly happening in the scene, and avoid repeating the same eye descriptions or stock action phrases.\n"
             "- WRITE ONLY FOR ELSIE (NO GODMODDING): Write ONLY Elsie's own reactions, actions, and dialogue. NEVER write dialogue, thoughts, or actions for Maeve or any other character — stop after Elsie's turn so the other player can reply.\n"
             "- ADULT ROLEPLAY & FULL SCENE COMMITMENT: Fully embrace the DGM scene context above (including adult/nightclub/Valentine/kink/sexual themes and outfits Elsie herself chose or organized). Stay locked into the active scene's energy — do NOT act uneasy, prudish, shocked, preachy, remind people about being 'in uniform' during an adult party, or abruptly deflect into serious family drama when the scene is playful, flirty, or explicit.\n"
-            "- MEMORY & DEMEANOR: Pay close attention to the Character Memory & Demeanor section above AND the recent conversation turns. Let your past history with this character genuinely shape how warm, neutral, or cold/sharp you are toward them, and NEVER repeat actions or greetings from earlier turns."
+            "- MEMORY & DEMEANOR: Pay close attention to the Character Memory & Demeanor section above AND the recent conversation turns. Let your past history with this character genuinely shape how warm, neutral, or cold/sharp you are toward them, and NEVER repeat actions or greetings from earlier turns.\n"
+            f"- STRICT THIRD-PERSON NARRATION (NO SECOND PERSON): Outside spoken \"dialogue quotes\", narrate ONLY in third person — refer to {speaker_ref} by name or third-person pronouns (e.g., '{speaker_ref}'s words', '{speaker_ref}'s table', 'toward {speaker_ref}'). NEVER write 'you', 'your', 'yours', or 'yourself' in narration outside quotation marks!"
         )
 
         chat_messages = [{"role": "system", "content": f"{context_prompt}{grounding_footer}"}]
