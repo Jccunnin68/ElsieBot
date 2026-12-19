@@ -1011,14 +1011,25 @@ VOICE & STYLE:
         messages: List[Dict[str, str]] = [{"role": "system", "content": system_prompt}]
 
         if conversation_history:
+            stale_poison_re = re.compile(
+                r"(?:ethical\s+guidelines|must\s+(?:politely\s+)?decline|beep\s+boop|wipes?\s+down\s+the\s+bar)",
+                re.IGNORECASE,
+            )
+            cleaned_history: List[Dict[str, str]] = []
             for msg in conversation_history[-8:]:
                 if isinstance(msg, dict):
                     role = "assistant" if msg.get("role") == "assistant" else "user"
                     content = (msg.get("content") or "").strip()
-                    if content:
-                        messages.append({"role": role, "content": content})
+                    if not content:
+                        continue
+                    if role == "assistant" and stale_poison_re.search(content):
+                        if cleaned_history and cleaned_history[-1]["role"] == "user":
+                            cleaned_history.pop()
+                        continue
+                    cleaned_history.append({"role": role, "content": content})
                 elif isinstance(msg, str) and msg.strip():
-                    messages.append({"role": "user", "content": msg.strip()})
+                    cleaned_history.append({"role": "user", "content": msg.strip()})
+            messages.extend(cleaned_history)
 
         messages.append({"role": "user", "content": user_message})
         return messages
