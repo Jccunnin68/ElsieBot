@@ -53,8 +53,13 @@ class AttentionEngine:
             # 2. Build the comprehensive prompt
             prompt = self._build_prompt(user_message, conversation_history, rp_state, emotional_analysis)
             
-            # 3. Get the strategy from the LLM
-            response_text = self.client.generate(prompt, temperature=0.3, json_mode=True)
+            # 3. Get the strategy from the LLM (bounded JSON output for low latency)
+            response_text = self.client.generate(
+                prompt,
+                temperature=0.3,
+                json_mode=True,
+                max_tokens=160,
+            )
             strategy_decision = self._parse_strategy_response(response_text)
 
             print(f"   🎬 ATTENTION ENGINE DECISION: {strategy_decision}")
@@ -134,7 +139,12 @@ Return ONLY a JSON object:
 }}"""
 
             # Use the same model (Gemma) for consistency
-            response_text = self.client.generate(prompt, temperature=0.1, json_mode=True)
+            response_text = self.client.generate(
+                prompt,
+                temperature=0.1,
+                json_mode=True,
+                max_tokens=250,
+            )
             analysis_result = self._parse_dgm_analysis_response(response_text)
             
             print(f"      ✅ ENHANCED DGM ANALYSIS COMPLETE:")
@@ -348,93 +358,68 @@ Return ONLY a JSON object:
     def _build_prompt(self, user_message: str, conversation_history: List[Dict], rp_state: RoleplayStateManager, emotional_analysis: Dict) -> str:
         """Constructs the master prompt for the Roleplay Director LLM."""
         
-        # Enhanced conversation history processing
+        # Compact recent history (last 5 turns, capped per turn to keep prompt eval fast)
         history_parts = []
         if conversation_history:
-            for i, msg in enumerate(conversation_history[-5:]):  # Last 5 messages for context
+            for i, msg in enumerate(conversation_history[-5:]):
                 if isinstance(msg, dict):
                     role = msg.get('role', 'user')
-                    content = msg.get('content', '')
-                    # Extract character information if available
+                    content = str(msg.get('content', '')).strip().replace('\n', ' ')
+                    if len(content) > 240:
+                        content = content[:237] + "..."
                     if '[' in content and ']' in content:
-                        char_match = content.split(']')[0].replace('[', '').strip()
-                        history_parts.append(f"    Turn {i+1}: [{char_match}] {content}")
+                        history_parts.append(f"  {i+1}. {content}")
                     else:
-                        history_parts.append(f"    Turn {i+1}: {role}: {content}")
+                        history_parts.append(f"  {i+1}. {role}: {content}")
                 else:
-                    history_parts.append(f"    Turn {i+1}: {str(msg)}")
+                    text = str(msg).strip().replace('\n', ' ')
+                    if len(text) > 240:
+                        text = text[:237] + "..."
+                    history_parts.append(f"  {i+1}. {text}")
         
-        history_str = "\n".join(history_parts) if history_parts else "    No recent conversation history"
+        history_str = "\n".join(history_parts) if history_parts else "  (none)"
         
-        # Enhanced roleplay state information
+        # Compact roleplay state summary
         state_info = []
         if rp_state:
             participants = rp_state.get_participant_names()
-            if participants:
-                state_info.append(f"Characters present: {', '.join(participants)}")
-            else:
-                state_info.append("Characters present: None identified")
-                
+            state_info.append(f"Characters: {', '.join(participants) if participants else 'none'}")
             if rp_state.last_character_elsie_addressed:
-                state_info.append(f"Last character Elsie addressed: {rp_state.last_character_elsie_addressed}")
-            
+                state_info.append(f"Elsie last addressed: {rp_state.last_character_elsie_addressed}")
             if hasattr(rp_state, 'is_elsie_turn_overdue') and callable(rp_state.is_elsie_turn_overdue):
-                state_info.append(f"Is Elsie's response turn overdue?: {rp_state.is_elsie_turn_overdue()}")
-            
-            state_info.append(f"DGM session: {rp_state.is_dgm_session()}")
-            state_info.append(f"Listening mode: {rp_state.listening_mode}")
-            
-            # Add DGM scene context if available
+                state_info.append(f"Turn overdue: {rp_state.is_elsie_turn_overdue()}")
+            state_info.append(f"DGM: {rp_state.is_dgm_session()} | Listening: {rp_state.listening_mode}")
             dgm_context = rp_state.get_dgm_scene_context()
             if dgm_context:
-                scene_details = []
-                for key, value in dgm_context.items():
-                    if key != 'raw_description' and value:
-                        scene_details.append(f"{key}: {value}")
+                scene_details = [
+                    f"{key}={value}"
+                    for key, value in dgm_context.items()
+                    if key != 'raw_description' and value
+                ]
                 if scene_details:
-                    state_info.append(f"Scene context: {', '.join(scene_details)}")
+                    state_info.append(f"Scene: {', '.join(scene_details)}")
         else:
-            state_info.append("Roleplay state: Not available")
+            state_info.append("Roleplay state: unavailable")
         
-        state_str = "\n    ".join(state_info)
+        state_str = "; ".join(state_info)
         
-        return f"""
-You are the "Roleplay Director" for an advanced AI named Elsie. Your task is to analyze the state of a roleplay conversation and decide on the best course of action for Elsie.
+        return f"""Roleplay Director for Elsie (bartender at Dizzy Lizzy's). Decide if Elsie should respond and which approach to use.
 
-**1. Current State Analysis:**
-
-*   **User's Latest Message:** "{user_message}"
-*   **Emotional Analysis of Message:** {json.dumps(emotional_analysis)}
-*   **Conversation History (Last 5 turns):**
+Message: "{user_message}"
+Emotion: {json.dumps(emotional_analysis)}
+State: {state_str}
+Recent turns:
 {history_str}
-*   **Current Roleplay State:**
-    {state_str}
 
-**2. Your Task:**
+Approaches:
+- roleplay_active_dialogue: direct conversation, drink order, or addressed to Elsie
+- roleplay_subtle_action: brief non-verbal reaction
+- roleplay_character_insight: observation or memory about a character
+- roleplay_emotional_support: user needs support
+- roleplay_listening: stay quiet and observe (should_respond=false)
 
-Based on the state analysis, you must decide if Elsie should respond and, if so, what her strategic approach should be. Consider the emotional tone, who is speaking, who was last spoken to, and the overall flow of the scene.
-
-**3. Decision Schema:**
-
-You must provide your decision as a single JSON object with the following structure:
-
-{{
-  "should_respond": "A boolean (true/false) on whether Elsie should generate a response.",
-  "approach": "A string representing the chosen strategy. Examples: 'roleplay_active_dialogue', 'roleplay_subtle_action', 'roleplay_character_insight', 'roleplay_listening', 'roleplay_emotional_support'.",
-  "reasoning": "A brief explanation for your decision.",
-  "suggested_tone": "A few keywords for the emotional tone of Elsie's response (e.g., 'warm, empathetic', 'curious, analytical', 'reserved, observant')."
-}}
-
-**4. Strategic Considerations:**
-
-*   **`roleplay_active_dialogue`**: Use for direct conversation with a character.
-*   **`roleplay_subtle_action`**: Use when a non-verbal action is more appropriate than speech (e.g., *nods*, *smiles faintly*).
-*   **`roleplay_character_insight`**: Use to offer a thoughtful observation or memory related to a character.
-*   **`roleplay_listening`**: Use when Elsie should remain quiet and observe the scene. `should_respond` must be false.
-*   **`roleplay_emotional_support`**: Use if the emotional analysis indicates a need for support.
-
-**Your decision is critical. Provide only the JSON object.**
-"""
+Return ONLY compact JSON (keep reasoning to <= 12 words):
+{{"should_respond": true|false, "approach": "...", "reasoning": "...", "suggested_tone": "2-3 keywords"}}"""
 
 # REMOVED: Global instance replaced by service container
 # Use service_container.get_attention_engine() instead 

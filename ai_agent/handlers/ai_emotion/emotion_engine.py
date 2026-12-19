@@ -44,6 +44,7 @@ class EmotionEngine:
                 prompt,
                 temperature=0.2,
                 json_mode=True,
+                max_tokens=80,
             ).replace("```json", "").replace("```", "")
             
             analysis = json.loads(cleaned_response)
@@ -55,26 +56,10 @@ class EmotionEngine:
             return self._default_emotion()
 
     def _build_prompt(self, text: str) -> str:
-        """Constructs the prompt for the LLM."""
-        return f"""
-Analyze the emotional content of the following user message. Your analysis must be in the form of a JSON object.
-
-USER MESSAGE:
----
-{text}
----
-END OF MESSAGE
-
-Based on the message, provide a JSON object with the following structure:
-{{
-  "primary_emotion": "The single most dominant emotion (e.g., 'joy', 'anger', 'sadness', 'curiosity', 'neutral').",
-  "tone": "A one or two-word description of the overall tone (e.g., 'formal', 'casual', 'wistful', 'urgent').",
-  "intensity": "A float from 0.0 (very weak) to 1.0 (very strong) representing the emotion's intensity.",
-  "needs_support": "A boolean (true/false) indicating if the user seems to be expressing a need for emotional support."
-}}
-
-Provide only the JSON object in your response.
-"""
+        """Constructs a compact prompt for the LLM."""
+        return f"""Analyze the emotion of this message and return ONLY compact JSON:
+"{text}"
+Schema: {{"primary_emotion": "one word", "tone": "1-2 words", "intensity": 0.0-1.0, "needs_support": true|false}}"""
 
     def _default_emotion(self) -> Dict:
         """Returns a default, neutral emotional analysis."""

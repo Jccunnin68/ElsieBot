@@ -21,7 +21,7 @@ services:
       - "11435:11434"
     environment:
       OLLAMA_MODEL: gemma3:4b
-      OLLAMA_KEEP_ALIVE: 2m
+      OLLAMA_KEEP_ALIVE: 5m
     volumes:
       - gemma_attention:/root/.ollama
       - ./scripts/ollama-entrypoint.sh:/ollama-entrypoint.sh:ro
@@ -36,7 +36,7 @@ services:
       - "11436:11434"
     environment:
       OLLAMA_MODEL: gemma3:1b
-      OLLAMA_KEEP_ALIVE: 2m
+      OLLAMA_KEEP_ALIVE: 5m
     volumes:
       - gemma_emotion:/root/.ollama
       - ./scripts/ollama-entrypoint.sh:/ollama-entrypoint.sh:ro
