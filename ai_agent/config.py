@@ -11,7 +11,7 @@ PORT = int(os.getenv("PORT", 8000))
 
 # One local Ollama endpoint per neural-net engine.
 OLLAMA_VOICE_URL = os.getenv("OLLAMA_VOICE_URL", "http://localhost:11434")
-OLLAMA_VOICE_MODEL = os.getenv("OLLAMA_VOICE_MODEL", "gemma3:4b")
+OLLAMA_VOICE_MODEL = os.getenv("OLLAMA_VOICE_MODEL", "hf.co/LatitudeGames/Wayfarer-12B-GGUF:Q4_K_M")
 OLLAMA_ATTENTION_URL = os.getenv("OLLAMA_ATTENTION_URL", "http://localhost:11435")
 OLLAMA_ATTENTION_MODEL = os.getenv("OLLAMA_ATTENTION_MODEL", "gemma3:4b")
 OLLAMA_EMOTION_URL = os.getenv("OLLAMA_EMOTION_URL", "http://localhost:11436")
