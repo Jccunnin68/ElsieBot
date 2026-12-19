@@ -275,8 +275,9 @@ def handle_dgm_command(user_message: str, channel_context: Dict = None) -> Optio
                  initial_triggers=['dgm_controlled_elsie'],
                  channel_context=channel_context
              )
-        rp_state.store_dgm_scene_context(dgm_result.get('scene_context', {}))
         elsie_content = dgm_result.get('elsie_content', '')
+        if elsie_content:
+            rp_state.store_dgm_scene_context({'raw_description': f"Elsie action/outfit set by DGM: {elsie_content}"})
         return ResponseDecision(
             needs_ai_generation=False,
             pre_generated_response=elsie_content,

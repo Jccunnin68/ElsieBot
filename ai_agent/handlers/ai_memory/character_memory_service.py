@@ -6,7 +6,7 @@ import re
 import threading
 from typing import Any, Dict, List, Optional
 
-from config import OLLAMA_ATTENTION_MODEL, OLLAMA_ATTENTION_URL
+from config import OLLAMA_VOICE_MODEL, OLLAMA_VOICE_URL
 from handlers.local_gemma import LocalGemma
 
 from .character_memory_store import CharacterMemoryStore, score_to_demeanor_label
@@ -65,9 +65,9 @@ class CharacterMemoryService:
 
     def __init__(self, store: Optional[CharacterMemoryStore] = None):
         self.store = store or CharacterMemoryStore()
-        # Reuse the already-hot gemma-attention GPU engine (gemma3:4b) so background
-        # memory/demeanor updates understand nuance/teasing/banter with zero extra VRAM
-        self.evaluator = LocalGemma(OLLAMA_ATTENTION_URL, OLLAMA_ATTENTION_MODEL, engine_key="attention")
+        # Use the already-hot uncensored Wayfarer-12B GPU engine asynchronously after
+        # replies are sent so adult/flirtatious roleplay is judged without safety bias
+        self.evaluator = LocalGemma(OLLAMA_VOICE_URL, OLLAMA_VOICE_MODEL, engine_key="voice")
         self._executor = ThreadPoolExecutor(max_workers=1, thread_name_prefix="elsie-memory")
         self._lock = threading.Lock()
         self._pending_jobs = 0
@@ -326,8 +326,8 @@ LATEST EXCHANGE:
 Elsie: {elsie_response[:450]}
 
 CRITICAL CLASSIFICATION RULES:
-- Playful teasing, jokes, flirting, adult banter, swearing about a bad day/other people, or casual bar talk (like "Never turn down booze" or "*she teased*") is FRIENDLY or NEUTRAL — NEVER mark banter, teasing, or casual remarks as rude or hostile!
-- ONLY use "rude" or "hostile" when {speaker_name} is genuinely insulting, demeaning, verbally abusive, threatening, or contemptuous directly AT Elsie.
+- Consensual adult roleplay, flirting, lingerie/kink/BDSM outfits, dirty jokes, sexual propositions between friends/consenting characters, playful teasing, swearing about a bad day/other people, or casual bar talk is FLIRTATIOUS, PLAYFUL, FRIENDLY, or NEUTRAL — NEVER mark consensual adult/sexual roleplay or teasing as rude or hostile!
+- ONLY use "rude" or "hostile" when {speaker_name} is genuinely insulting, demeaning, verbally abusive, threatening, or contemptuous directly AT Elsie (e.g., calling her useless, telling her to shut up, treating her like garbage).
 - When in doubt, choose "neutral" (0 to +1).
 
 SCORING GUIDE for demeanor_delta (number from -20 to +15):
@@ -364,16 +364,26 @@ Allowed node_type values: fact, preference, event, relationship, sentiment."""
                     temperature=0.15,
                     json_mode=True,
                     max_tokens=512,
-                    timeout=25,
+                    timeout=35,
                     track_in_monitor=False,
                 )
                 parsed = self._parse_json_object(raw)
                 if parsed:
-                    return self._sanitize_evaluation(parsed, speaker_name, user_message)
-                print(f"   ⚠️ Memory evaluator JSON parse failed; using heuristic fallback (len={len(raw or '')})")
+                    return self._sanitize_evaluation(parsed, speaker_name, user_message, mode=mode)
+                print(f"   ⚠️ Memory evaluator JSON parse failed (len={len(raw or '')})")
         except Exception as exc:
-            print(f"   ⚠️ Memory evaluator LLM fallback ({exc})")
+            print(f"   ⚠️ Memory evaluator LLM error ({exc})")
 
+        # In roleplay mode, never fall back to keyword heuristics — preserve existing state safely
+        if mode == "roleplay":
+            return {
+                "sentiment_tag": "neutral",
+                "demeanor_delta": 0.0,
+                "reason": "Skipped update (evaluator unavailable).",
+                "demeanor_notes": (existing_profile or {}).get("demeanor_notes") or "",
+                "updated_summary": (existing_profile or {}).get("summary") or "",
+                "memory_nodes": [],
+            }
         return self._heuristic_evaluation(speaker_name, user_message, existing_profile)
 
     def _parse_json_object(self, raw: str) -> Optional[Dict[str, Any]]:
@@ -400,6 +410,7 @@ Allowed node_type values: fact, preference, event, relationship, sentiment."""
         data: Dict[str, Any],
         speaker_name: str,
         user_message: str,
+        mode: str = "standard",
     ) -> Dict[str, Any]:
         tag = str(data.get("sentiment_tag") or "neutral").strip().lower()[:40]
         try:
@@ -420,8 +431,8 @@ Allowed node_type values: fact, preference, event, relationship, sentiment."""
         elif tag == "neutral":
             delta = max(-2.0, min(3.0, delta))
 
-        # Guardrail: catch blatant direct insults if a small model mislabels them
-        if any(re.search(pat, user_message or "", re.IGNORECASE) for pat in RUDE_FALLBACK_PATTERNS):
+        # Only apply keyword insult guardrail outside roleplay mode (roleplay is 100% prompt-driven)
+        if mode != "roleplay" and any(re.search(pat, user_message or "", re.IGNORECASE) for pat in RUDE_FALLBACK_PATTERNS):
             if delta > -8.0:
                 tag = "rude"
                 delta = -14.0

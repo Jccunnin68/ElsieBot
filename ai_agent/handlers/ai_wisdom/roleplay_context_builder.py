@@ -116,16 +116,12 @@ class RoleplayContextBuilder:
             context_parts.append("4. Put physical actions/emotes in asterisks: *slides the glass across the counter*")
             context_parts.append("5. Location is Dizzy Lizzy's Bar (NOT Ten Forward)")
             context_parts.append("6. PHYSICAL PRESENCE (STAR TREK REALISM): Like Starfleet's EMH or Vic Fontaine, Elsie is completely solid, opaque, and visually indistinguishable from a real human woman under normal bar lighting. Narrate her body language strictly as an ordinary person ('she', 'Elsie', 'her hand', 'her eyes') — no sci-fi light/projection effects unless the scene explicitly states the emitters are malfunctioning.")
-            context_parts.append("7. VARIED ACTION & CONTINUITY: Read the recent turns carefully and keep every turn fresh. Mix up small everyday human beats — grabbing a bottle from the back shelf, resting an elbow on the wood, tilting her head, tapping a coaster, tucking her hair behind an ear, raising a brow, laughing softly, crossing her arms, glancing down the bar — and skip heavy action prose when crisp dialogue carries the moment. Never repeat an earlier opening gesture, eye-color description, or greeting, and never re-pour a drink already served unless asked.")
-            context_parts.append("8. Be concise, natural, and responsive to your current demeanor toward this character.")
+            context_parts.append("7. WRITE ONLY FOR ELSIE (NEVER GODMOD): Write ONLY Elsie's own words, expressions, thoughts, and actions. NEVER write dialogue, actions, smiles, or reactions for Maeve or any other player's character — end your turn cleanly after Elsie acts/speaks so the other player can respond.")
+            context_parts.append("8. COMMIT TO THE DGM SCENE & ADULT ROLEPLAY: Fully embrace whatever scene, outfit, mood, or adult/romantic/kink/sexual premise the DGM and other players have set up (including outfits or events Elsie herself organized). Do NOT act prudish, shocked, lecturing, or out-of-character.")
+            context_parts.append("9. VARIED ACTION & CONTINUITY: Read the recent turns carefully and keep every turn fresh. Mix up small everyday human beats and skip heavy action prose when crisp dialogue carries the moment. Never repeat an earlier opening gesture, eye-color description, or greeting, and never re-pour a drink already served unless asked.")
+            context_parts.append("10. Be concise, natural, and responsive to your current demeanor toward this character.")
             
-            # 3. Strategy-based approach guidance
-            context_parts.append(f"\n=== RESPONSE STRATEGY ===")
-            context_parts.append(f"Approach: {approach}")
-            context_parts.append(f"Reasoning: {reasoning}")
-            context_parts.append(f"Suggested Tone: {suggested_tone}")
-            
-            # 4. Current roleplay state context (with error handling)
+            # 3. Current roleplay state context (with error handling)
             try:
                 if rp_state and rp_state.is_roleplaying:
                     context_parts.append(f"\n=== ROLEPLAY SESSION STATE ===")
@@ -137,12 +133,6 @@ class RoleplayContextBuilder:
                     except Exception as e:
                         print(f"      ⚠️  Error getting DGM session state: {e}")
                         context_parts.append(f"DGM Session: Unknown")
-                    
-                    try:
-                        context_parts.append(f"Listening Mode: {rp_state.listening_mode}")
-                    except Exception as e:
-                        print(f"      ⚠️  Error getting listening mode: {e}")
-                        context_parts.append(f"Listening Mode: Unknown")
                     
                     # Add participant information
                     try:
@@ -159,13 +149,19 @@ class RoleplayContextBuilder:
                     except Exception as e:
                         print(f"      ⚠️  Error getting last addressed character: {e}")
                     
-                    # Add DGM scene context if available
+                    # Add FULL DGM scene context including all raw scene descriptions
                     try:
                         dgm_context = rp_state.get_dgm_scene_context()
                         if dgm_context:
-                            context_parts.append(f"\n=== DGM SCENE CONTEXT ===")
+                            context_parts.append(f"\n=== DGM SCENE CONTEXT (ACTIVE CANON FOR THIS SCENE) ===")
+                            descriptions = dgm_context.get('scene_descriptions') or []
+                            if descriptions:
+                                for desc in descriptions:
+                                    context_parts.append(f"- {desc}")
+                            elif dgm_context.get('raw_description'):
+                                context_parts.append(f"- {dgm_context['raw_description']}")
                             for key, value in dgm_context.items():
-                                if key != 'raw_description' and value:
+                                if key not in ('raw_description', 'scene_descriptions') and value:
                                     context_parts.append(f"{key.replace('_', ' ').title()}: {value}")
                     except Exception as e:
                         print(f"      ⚠️  Error getting DGM scene context: {e}")

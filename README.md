@@ -103,7 +103,7 @@ The agent automatically routes messages through `ResponseRouter`:
   - `character_memories`: Tracks each character's rolling summary, `demeanor_score` (`-100` to `+100`), `demeanor_label` (`hostile`, `cold`, `wary`, `neutral`, `friendly`, `warm`, `close`), and `demeanor_notes`.
   - `character_interaction_logs`: Foreign-key linked log of every exchange with `sentiment_tag`, `demeanor_delta`, `demeanor_after`, and reason.
   - `character_memory_nodes`: Deduplicated atomic facts, preferences, events, and impressions linked to both the character and originating interaction log.
-- **Asynchronous background updates**: After Elsie replies, `CharacterMemoryService` runs a background worker (`gemma-attention`, `gemma3:4b` JSON mode) to decide demeanor shifts and new memory nodes without slowing down responses.
+- **Asynchronous background updates**: After Elsie replies, `CharacterMemoryService` runs a background worker (`gemma-voice` / `Wayfarer-12B`, JSON mode) to decide demeanor shifts and new memory nodes without slowing down responses.
 - **Inspection endpoints**: `GET /memory/characters`, `GET /memory/characters/{name}`, and `DELETE /memory/characters/{name}`.
 
 **Purpose and Methodologies:**
